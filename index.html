@@ -458,8 +458,9 @@
           <b>⚠ Seu fone está conectado por Bluetooth no modo de chamada (Hands-Free).</b> O Windows faz isso quando um programa usa o microfone de um fone Bluetooth, e a qualidade de <b>tudo</b> cai para nível de telefone.
           Para resolver: ligue o fone pelo <b>adaptador USB 2.4G</b> ou pelo <b>cabo USB-C</b>; ou, em "Dispositivo de entrada", escolha <b>outro microfone</b> (do notebook ou da webcam).
         </div>
-        <div class="opcao"><div><div class="txt">Modo de compatibilidade de áudio</div><div class="desc">Ligue se você ouve as pessoas robóticas ou picotando, principalmente com fones que têm programa próprio ou som 7.1 virtual. Usa uma folga maior no áudio e sempre o alto-falante padrão do Windows. O Drocsid recarrega ao mudar.</div></div><label class="chave"><input type="checkbox" id="optCompat"><span></span></label></div>
+        <div class="opcao"><div><div class="txt">Modo de compatibilidade de áudio</div><div class="desc">Ligue se você ouve as pessoas robóticas ou picotando, principalmente com fones que têm programa próprio ou som 7.1 virtual. Usa uma folga maior no áudio (o som chega uns 0,2 s depois, mas sem falhas). O Drocsid recarrega ao mudar.</div></div><label class="chave"><input type="checkbox" id="optCompat"><span></span></label></div>
         <div class="diag" id="diag"></div>
+        <button class="bt cinza" id="btEnviarDiag" style="margin-top:10px">📋 Enviar diagnóstico no chat</button>
         <p class="dica">Se continuar robótico com fones que têm som 7.1 virtual: no programa do fone, desligue o <b>7.1 / surround</b>; e no Windows, em Configurações → Sistema → Som → seu fone → Propriedades, deixe o formato em <b>48000 Hz</b> e desligue as <b>melhorias de áudio</b>.</p>
       </div>
     </section>
@@ -1269,7 +1270,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     if (assistindo){ vid.muted = surdo || !somLiberado; vid.volume = limita((cfg.volTela / 100) * mestre, 0, 1); }
     $('audioTeste').volume = limita(mestre, 0, 1);
   }
-  function aplicarSaida(elm){ if (elm && elm.setSinkId) elm.setSinkId(cfg.saida === 'default' || cfg.compat ? '' : cfg.saida).catch(() => {}); }
+  function aplicarSaida(elm){ if (elm && elm.setSinkId) elm.setSinkId(cfg.saida === 'default' ? '' : cfg.saida).catch(() => {}); }
   function aplicarSaidaTodos(){ aplicarSaida($('video')); aplicarSaida($('audioTeste')); vozCalls.forEach(v => aplicarSaida(v.audio)); }
 
   // ================= VOZ =================
@@ -1356,8 +1357,22 @@ registerProcessor('portao-descord', PortaoDrocsid);
     try {
       await Promise.all([...vozCalls.entries()].map(async ([id, v]) => {
         const pc = v.call && v.call.peerConnection; if (!pc || !pc.getStats) return;
-        let energia = 0, duracao = 0, perdidos = 0, recebidos = 0, jitter = 0;
-        try { (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'audio'){ energia += s.totalAudioEnergy || 0; duracao += s.totalSamplesDuration || 0; perdidos += s.packetsLost || 0; recebidos += s.packetsReceived || 0; jitter = Math.max(jitter, s.jitter || 0); } }); } catch(e){ return; }
+        let energia = 0, duracao = 0, perdidos = 0, recebidos = 0, jitter = 0, remendadas = 0, amostras = 0, parId = null;
+        const pares = {}, cands = {};
+        try { (await pc.getStats()).forEach(s => {
+          if (s.type === 'inbound-rtp' && s.kind === 'audio'){ energia += s.totalAudioEnergy || 0; duracao += s.totalSamplesDuration || 0; perdidos += s.packetsLost || 0; recebidos += s.packetsReceived || 0; jitter = Math.max(jitter, s.jitter || 0); remendadas += s.concealedSamples || 0; amostras += s.totalSamplesReceived || 0; }
+          else if (s.type === 'transport' && s.selectedCandidatePairId) parId = s.selectedCandidatePairId;
+          else if (s.type === 'candidate-pair') pares[s.id] = s;
+          else if (s.type === 'local-candidate' || s.type === 'remote-candidate') cands[s.id] = s;
+        }); } catch(e){ return; }
+        const par = (parId && pares[parId]) || Object.values(pares).find(p => p.nominated && p.state === 'succeeded');
+        if (par){ const l = cands[par.localCandidateId], r = cands[par.remoteCandidateId]; v.relay = !!((l && l.candidateType === 'relay') || (r && r.candidateType === 'relay')); v.rtt = par.currentRoundTripTime || 0; }
+        // som "remendado" = pedaços que não chegaram a tempo e o navegador inventou (é isso que soa robótico)
+        const dC = remendadas - (v.ultC || 0), dT = amostras - (v.ultT || 0); v.ultC = remendadas; v.ultT = amostras;
+        if (dT > 0) v.janelaC = (v.janelaC || []).concat([[Math.max(0, dC), dT]]).slice(-20);
+        const somaC = (v.janelaC || []).reduce((a, x) => a + x[0], 0), somaT = (v.janelaC || []).reduce((a, x) => a + x[1], 0);
+        v.remendo = somaT > 48000 ? somaC / somaT : 0;
+        aplicarFolgaRecepcao(pc);
         const dE = energia - (v.ultE || 0), dD = duracao - (v.ultD || 0);
         v.ultE = energia; v.ultD = duracao;
         // qualidade da conexão (perda de pacotes dos últimos ~3 s): perda alta = voz robótica
@@ -1366,7 +1381,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
         if (dP + dR > 0){ v.janelaP = (v.janelaP || []).concat([[dP, dR]]).slice(-20); }
         const somaP = (v.janelaP || []).reduce((a, x) => a + Math.max(0, x[0]), 0), somaR = (v.janelaP || []).reduce((a, x) => a + x[1], 0);
         v.perda = somaP + somaR > 50 ? somaP / (somaP + somaR) : 0; v.jitter = jitter;
-        const ruim = v.perda > 0.05 || jitter > 0.06;
+        const ruim = v.perda > 0.05 || jitter > 0.06 || (v.remendo || 0) > 0.08;
         if (ruim !== !!v.ruim){ v.ruim = ruim; marcarConexao(id, ruim, v.perda, jitter); }
         if (dD <= 0) return;
         const rms = Math.sqrt(Math.max(0, dE) / dD);
@@ -1377,6 +1392,11 @@ registerProcessor('portao-descord', PortaoDrocsid);
       }));
     } finally { medindoFala = false; }
   }, 150);
+  // modo de compatibilidade: guarda ~0,25 s de som antes de tocar (segura falhas da internet)
+  function aplicarFolgaRecepcao(pc){
+    if (!cfg.compat || !pc || !pc.getReceivers) return;
+    pc.getReceivers().forEach(r => { try { if ('jitterBufferTarget' in r && r.jitterBufferTarget !== 250) r.jitterBufferTarget = 250; } catch(e){} });
+  }
   const conexaoRuim = new Map();
   let avisouConexao = false;
   function marcarConexao(id, ruim, perda, jitter){
@@ -1497,6 +1517,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     if (callTela && callTela !== call){ try { callTela.close(); } catch(e){} }
     callTela = call;
     call.on('stream', s => {
+      aplicarFolgaRecepcao(call.peerConnection);
       const v = $('video'); v.srcObject = s; somLiberado = true; aplicarSaida(v); aplicarVolumes();
       v.play().then(() => { $('btSom').hidden = true; }).catch(() => { somLiberado = false; aplicarVolumes(); v.play().catch(()=>{}); $('btSom').hidden = false; });
     });
@@ -1563,7 +1584,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     const sai = lista.filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
     $('btPermitir').hidden = !(ent.length && !ent[0].label);
     preencher($('selEntrada'), ent, cfg.entrada, 'Microfone'); preencher($('selSaida'), sai, cfg.saida, 'Alto-falante');
-    $('selSaida').disabled = !('setSinkId' in HTMLMediaElement.prototype) || !!cfg.compat;
+    $('selSaida').disabled = !('setSinkId' in HTMLMediaElement.prototype);
     avaliarDispositivos(lista);
   }
   // fone Bluetooth em "modo de chamada" (Hands-Free): o Windows derruba a qualidade de TODO o som e fica robótico
@@ -1577,7 +1598,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     };
     const usandoMic = micStream && micStream.getAudioTracks()[0];
     diagnostico.entrada = (usandoMic && usandoMic.label) || pegar('audioinput', cfg.entrada);
-    diagnostico.saida = pegar('audiooutput', cfg.compat ? 'default' : cfg.saida);
+    diagnostico.saida = pegar('audiooutput', cfg.saida);
     diagnostico.bt = RE_BT_CHAMADA.test(diagnostico.entrada) || RE_BT_CHAMADA.test(diagnostico.saida);
     $('avisoBT').hidden = !(diagnostico.bt && vozAtual);
     $('avisoBTcfg').hidden = !diagnostico.bt;
@@ -1585,18 +1606,39 @@ registerProcessor('portao-descord', PortaoDrocsid);
     mostrarDiagnostico();
   }
   let avisouBT = false;
+  function navegadorAtual(){
+    if (APP) return 'programa Drocsid para Windows';
+    const ua = navigator.userAgent; const m = ua.match(/(Edg|OPR|Chrome|Firefox)\/(\d+)/);
+    return m ? ({ Edg:'Edge', OPR:'Opera', Chrome:'Chrome', Firefox:'Firefox' }[m[1]] + ' ' + m[2]) : 'outro navegador';
+  }
+  function linhasDiagnostico(){
+    const L = [];
+    L.push(['Onde está rodando', navegadorAtual()]);
+    L.push(['Microfone em uso', diagnostico.entrada]);
+    L.push(['Som saindo em', diagnostico.saida]);
+    L.push(['Áudio do Drocsid', ctx ? (ctx.sampleRate + ' Hz, folga de ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms') : 'ainda não iniciado (entre numa sala de voz)']);
+    L.push(['Opções', 'compatibilidade ' + (cfg.compat ? 'LIGADA' : 'desligada') + ', cancelamento de eco ' + (cfg.eco ? 'ligado' : 'desligado') + ', supressão de ruído ' + (cfg.ruido ? 'ligada' : 'desligada')]);
+    L.push(['Fone Bluetooth em modo de chamada', diagnostico.bt ? 'SIM' : 'não']);
+    if (vozCalls.size){
+      vozCalls.forEach(v => {
+        const nome = (vozAtual && participantes(vozAtual.sid, vozAtual.cid).find(p => p.uid === v.uid) || {}).nome || 'alguém';
+        L.push(['Som que chega de ' + nome, 'perda ' + Math.round((v.perda || 0) * 100) + '%, remendado ' + Math.round((v.remendo || 0) * 100) + '%, variação ' + Math.round((v.jitter || 0) * 1000) + ' ms, ida e volta ' + Math.round((v.rtt || 0) * 1000) + ' ms, ' + (v.relay === undefined ? 'conexão ?' : v.relay ? 'via servidor intermediário' : 'conexão direta')]);
+      });
+    } else L.push(['Conexão', 'entre numa sala de voz com alguém para medir']);
+    return L;
+  }
   function mostrarDiagnostico(){
     const d = $('diag'); if (!d) return; d.textContent = '';
-    const linha = (rot, val) => { const p = el('div'); p.append(el('b', null, rot + ': '), document.createTextNode(val || '—')); d.append(p); };
-    linha('Microfone em uso', diagnostico.entrada);
-    linha('Som saindo em', diagnostico.saida + (cfg.compat ? ' (padrão do Windows, modo de compatibilidade)' : ''));
-    linha('Áudio do Drocsid', ctx ? (ctx.sampleRate + ' Hz, folga de ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms') : 'ainda não iniciado (entre numa sala de voz)');
-    linha('Fone Bluetooth em modo de chamada', diagnostico.bt ? 'SIM — veja o aviso acima' : 'não');
-    if (vozCalls.size){
-      const partes = [];
-      vozCalls.forEach(v => { const nome = (vozAtual && participantes(vozAtual.sid, vozAtual.cid).find(p => p.uid === v.uid) || {}).nome || 'alguém'; partes.push(nome + ': ' + Math.round((v.perda || 0) * 100) + '% de perda, atraso variável ' + Math.round((v.jitter || 0) * 1000) + ' ms'); });
-      linha('Conexão com quem está na sala', partes.join(' · ') + '  (acima de 5% de perda, a voz fica robótica)');
-    } else linha('Conexão com quem está na sala', 'entre numa sala de voz com alguém para medir');
+    linhasDiagnostico().forEach(([rot, val]) => { const p = el('div'); p.append(el('b', null, rot + ': '), document.createTextNode(val || '—')); d.append(p); });
+    const leg = el('div', null, 'Remendado acima de 5% ou perda acima de 5% = a internet está falhando. Se ficar perto de 0% e mesmo assim soar robótico, o problema é o áudio do PC.');
+    leg.style.cssText = 'margin-top:6px;color:var(--mudo)'; d.append(leg);
+  }
+  async function enviarDiagnostico(){
+    const alvo = (canalTexto && canais.find(c => c.id === canalTexto)) || canais.find(c => c.tipo === 'texto');
+    if (!alvo){ toast('Abra um servidor com canal de texto para enviar.'); return; }
+    const texto = ('🔧 Diagnóstico de ' + eu.nome + ' (' + new Date().toLocaleString('pt-BR') + ')\n' + linhasDiagnostico().map(([r, v]) => '• ' + r + ': ' + (v || '—')).join('\n')).slice(0, 2000);
+    const { error } = await sb.from('mensagens').insert({ canal_id: alvo.id, texto });
+    if (error) toast(traduzErro(error)); else toast('Diagnóstico enviado em #' + alvo.nome + '.');
   }
   setInterval(() => { if (!$('modalConfig').hidden) mostrarDiagnostico(); }, 2000);
   function preencher(sel, itens, atual, generico){
@@ -1632,6 +1674,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
   $('btConfig').onclick = () => abrirConfig('voz'); $('btMeuPerfil').onclick = () => abrirConfig('conta'); $('btFecharCfg').onclick = fecharConfig;
   $('btPermitir').onclick = async () => { if (await abrirMic()) toast('Microfone liberado.'); };
   $('btAvisoBTcfg').onclick = () => abrirConfig('voz');
+  $('btEnviarDiag').onclick = enviarDiagnostico;
   $('optCompat').onchange = async () => {
     cfg.compat = $('optCompat').checked; salvarCfg();
     if (await confirmar('Recarregar o Drocsid', 'O modo de compatibilidade só vale depois de recarregar. ' + (vozAtual ? 'Você vai sair da sala de voz por um instante.' : ''), 'Recarregar agora')) { sairVoz(true); location.reload(); }
