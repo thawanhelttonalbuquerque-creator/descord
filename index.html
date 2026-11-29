@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descord</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{--bg:#1e1f22;--painel:#2b2d31;--painel2:#313338;--txt:#f2f3f5;--sub:#b5bac1;--acento:#5865f2;--verde:#23a55a;--vermelho:#da373c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--painel);border-bottom:1px solid #111}
+  header h1{font-size:17px;margin:0}
+  .ponto{width:10px;height:10px;border-radius:50%;background:#666}
+  .ponto.on{background:var(--vermelho);box-shadow:0 0 8px var(--vermelho)}
+  #status{color:var(--sub);font-size:13px;margin-left:auto}
+  main{flex:1;display:flex;min-height:0}
+  #palco{flex:1;display:flex;flex-direction:column;padding:16px;gap:12px;min-width:0}
+  #inicio{margin:auto;max-width:520px;width:100%;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--painel);border-radius:10px;padding:18px}
+  .card h2{margin:0 0 6px;font-size:16px}
+  .card p{margin:0 0 12px;color:var(--sub);font-size:13px}
+  input{background:var(--bg);border:1px solid #444;color:var(--txt);padding:9px 10px;border-radius:6px;font-size:14px;width:100%}
+  button{background:var(--acento);color:#fff;border:0;padding:9px 16px;border-radius:6px;font-size:14px;cursor:pointer;white-space:nowrap}
+  button:hover{filter:brightness(1.1)}
+  button.verde{background:var(--verde)} button.vermelho{background:var(--vermelho)} button.cinza{background:#4e5058}
+  .linha{display:flex;gap:8px}
+  #areaVideo{flex:1;display:none;flex-direction:column;gap:10px;min-height:0}
+  video{flex:1;width:100%;min-height:0;background:#000;border-radius:10px;object-fit:contain}
+  #barra{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  #codigo{font-family:Consolas,monospace;font-size:20px;letter-spacing:2px;background:var(--painel);padding:6px 12px;border-radius:6px}
+  aside{width:300px;background:var(--painel);display:flex;flex-direction:column;border-left:1px solid #111}
+  aside h3{margin:0;padding:12px 14px;font-size:13px;color:var(--sub);text-transform:uppercase;border-bottom:1px solid #222}
+  #msgs{flex:1;overflow:auto;padding:10px 14px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+  .msg b{color:#c9cdfb} .msg.sis{color:var(--sub);font-style:italic;font-size:12px}
+  #formChat{display:flex;gap:6px;padding:10px;border-top:1px solid #222}
+  @media (max-width:760px){main{flex-direction:column} aside{width:100%;height:240px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="ponto" id="ponto"></div>
+  <h1>Descord</h1>
+  <span id="status">Desconectado</span>
+</header>
+<main>
+  <section id="palco">
+    <div id="inicio">
+      <div class="card">
+        <h2>Seu nome</h2>
+        <input id="nome" placeholder="Como você aparece no chat" maxlength="24">
+      </div>
+      <div class="card">
+        <h2>Transmitir minha tela</h2>
+        <p>Gera um código de sala. Passe o código para quem vai assistir.</p>
+        <button class="verde" id="btTransmitir">Transmitir tela</button>
+      </div>
+      <div class="card">
+        <h2>Assistir uma transmissão</h2>
+        <p>Digite o código que a pessoa que está transmitindo te passou.</p>
+        <div class="linha">
+          <input id="codigoEntrada" placeholder="Ex.: 4821" maxlength="6" inputmode="numeric">
+          <button id="btAssistir">Assistir</button>
+        </div>
+      </div>
+    </div>
+    <div id="areaVideo">
+      <div id="barra">
+        <span id="rotuloCodigo" style="color:var(--sub);font-size:13px">Código da sala:</span>
+        <span id="codigo">—</span>
+        <button class="cinza" id="btCopiar">Copiar código</button>
+        <button class="cinza" id="btLink" style="display:none">Copiar link</button>
+        <span id="espectadores" style="color:var(--sub);font-size:13px"></span>
+        <span style="flex:1"></span>
+        <button class="cinza" id="btTelaCheia">Tela cheia</button>
+        <button class="cinza" id="btTrocar" style="display:none">Trocar tela</button>
+        <button class="vermelho" id="btSair">Encerrar</button>
+      </div>
+      <video id="video" autoplay playsinline></video>
+    </div>
+  </section>
+  <aside>
+    <h3>Chat da sala</h3>
+    <div id="msgs"></div>
+    <form id="formChat">
+      <input id="txtChat" placeholder="Mensagem..." autocomplete="off">
+      <button>Enviar</button>
+    </form>
+  </aside>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const PREFIXO = 'telaaovivo-vtv-';
+  let peer = null, stream = null, souHost = false;
+  const conexoes = new Map();   // host: id -> {conn, call, nome}
+  let connHost = null;          // espectador: conexão com o host
+
+  try { $('nome').value = localStorage.getItem('tav-nome') || ''; } catch(e){}
+  const meuNome = () => ($('nome').value.trim() || 'Anônimo');
+
+  function status(t, aoVivo){ $('status').textContent = t; $('ponto').classList.toggle('on', !!aoVivo); }
+  function addMsg(nome, texto){
+    const d = document.createElement('div');
+    if (nome === null){ d.className = 'msg sis'; d.textContent = texto; }
+    else { d.className = 'msg'; const b = document.createElement('b'); b.textContent = nome + ': '; d.append(b, document.createTextNode(texto)); }
+    $('msgs').append(d); $('msgs').scrollTop = 1e9;
+  }
+  function mostrarVideo(){ $('inicio').style.display='none'; $('areaVideo').style.display='flex'; }
+  function salvarNome(){ try { localStorage.setItem('tav-nome', $('nome').value.trim()); } catch(e){} }
+  function atualizarEspectadores(){ $('espectadores').textContent = conexoes.size + ' assistindo'; }
+  function broadcast(obj, exceto){ conexoes.forEach((c,id)=>{ if(id!==exceto && c.conn.open) c.conn.send(obj); }); }
+
+  async function capturar(){
+    return navigator.mediaDevices.getDisplayMedia({ video:{ frameRate:30 }, audio:true });
+  }
+
+  // ===== HOST =====
+  $('btTransmitir').onclick = async () => {
+    salvarNome();
+    try { stream = await capturar(); } catch(e){ status('Captura cancelada'); return; }
+    souHost = true;
+    $('video').srcObject = stream; $('video').muted = true;
+    mostrarVideo(); $('btTrocar').style.display = '';
+    stream.getVideoTracks()[0].onended = encerrar;
+    criarSala();
+  };
+
+  function criarSala(tentativa=0){
+    const codigo = String(Math.floor(1000 + Math.random()*9000));
+    status('Criando sala...');
+    peer = new Peer(PREFIXO + codigo);
+    peer.on('open', () => {
+      $('codigo').textContent = codigo; status('AO VIVO', true); atualizarEspectadores();
+      $('btLink').style.display = '';
+      addMsg(null, 'Sala criada. Código: ' + codigo);
+    });
+    peer.on('error', err => {
+      if (err.type === 'unavailable-id' && tentativa < 5){ peer.destroy(); criarSala(tentativa+1); return; }
+      status('Erro: ' + err.type); addMsg(null, 'Erro: ' + (err.message || err.type));
+    });
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        const nome = (conn.metadata && conn.metadata.nome) || 'Anônimo';
+        const call = peer.call(conn.peer, stream);
+        conexoes.set(conn.peer, { conn, call, nome });
+        atualizarEspectadores();
+        addMsg(null, nome + ' entrou');
+        broadcast({ t:'sis', texto: nome + ' entrou' }, conn.peer);
+        conn.send({ t:'sis', texto:'Você entrou na sala de ' + meuNome() });
+      });
+      conn.on('data', d => {
+        if (d && d.t === 'chat'){ addMsg(d.nome, d.texto); broadcast(d, conn.peer); }
+      });
+      const sair = () => {
+        const c = conexoes.get(conn.peer); if (!c) return;
+        conexoes.delete(conn.peer); try{ c.call.close(); }catch(e){}
+        atualizarEspectadores(); addMsg(null, c.nome + ' saiu'); broadcast({ t:'sis', texto: c.nome + ' saiu' });
+      };
+      conn.on('close', sair); conn.on('error', sair);
+    });
+  }
+
+  $('btTrocar').onclick = async () => {
+    let novo; try { novo = await capturar(); } catch(e){ return; }
+    const vNovo = novo.getVideoTracks()[0];
+    conexoes.forEach(c => {
+      const pc = c.call && c.call.peerConnection; if (!pc) return;
+      pc.getSenders().forEach(s => {
+        if (s.track && s.track.kind === 'video') s.replaceTrack(vNovo);
+        if (s.track && s.track.kind === 'audio' && novo.getAudioTracks()[0]) s.replaceTrack(novo.getAudioTracks()[0]);
+      });
+    });
+    stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    stream = novo; $('video').srcObject = stream; vNovo.onended = encerrar;
+  };
+
+  // ===== ESPECTADOR =====
+  $('btAssistir').onclick = () => {
+    const codigo = $('codigoEntrada').value.trim();
+    if (!/^\d{4,6}$/.test(codigo)){ status('Digite um código válido'); return; }
+    salvarNome(); status('Conectando...');
+    peer = new Peer();
+    peer.on('open', () => {
+      connHost = peer.connect(PREFIXO + codigo, { metadata:{ nome: meuNome() }, reliable:true });
+      connHost.on('open', () => { $('codigo').textContent = codigo; mostrarVideo(); status('Assistindo', true); });
+      connHost.on('data', d => { if (d.t==='chat') addMsg(d.nome, d.texto); else if (d.t==='sis') addMsg(null, d.texto); });
+      connHost.on('close', () => { status('Transmissão encerrada'); addMsg(null, 'A transmissão foi encerrada.'); $('ponto').classList.remove('on'); });
+    });
+    peer.on('call', call => {
+      call.answer();
+      call.on('stream', s => { $('video').srcObject = s; $('video').muted = false; $('video').play().catch(()=>{ $('video').muted = true; $('video').play(); addMsg(null,'Clique no vídeo para ativar o som.'); }); });
+    });
+    peer.on('error', err => {
+      status(err.type === 'peer-unavailable' ? 'Sala não encontrada' : 'Erro: ' + err.type);
+    });
+  };
+  $('video').onclick = () => { if (!souHost) $('video').muted = false; };
+  $('codigoEntrada').addEventListener('keydown', e => { if (e.key === 'Enter') $('btAssistir').click(); });
+
+  // ===== CHAT / COMUNS =====
+  $('formChat').onsubmit = e => {
+    e.preventDefault();
+    const texto = $('txtChat').value.trim(); if (!texto) return;
+    const m = { t:'chat', nome: meuNome(), texto };
+    if (souHost) { addMsg(m.nome, texto); broadcast(m); }
+    else if (connHost && connHost.open) { addMsg(m.nome, texto); connHost.send(m); }
+    else { addMsg(null, 'Você não está em uma sala.'); }
+    $('txtChat').value = '';
+  };
+  $('btCopiar').onclick = () => { navigator.clipboard.writeText($('codigo').textContent).then(()=>{ $('btCopiar').textContent='Copiado!'; setTimeout(()=>$('btCopiar').textContent='Copiar código',1500); }); };
+  $('btLink').onclick = () => {
+    const link = location.href.split('#')[0] + '#sala=' + $('codigo').textContent;
+    navigator.clipboard.writeText(link).then(()=>{ $('btLink').textContent='Link copiado!'; setTimeout(()=>$('btLink').textContent='Copiar link',1500); });
+  };
+  // Abrir pelo link: Descord.html#sala=1234 entra direto na sala
+  (function(){
+    const m = location.hash.match(/sala=(\d{4,6})/);
+    if (!m) return;
+    $('codigoEntrada').value = m[1];
+    if ($('nome').value.trim()) { $('btAssistir').click(); }
+    else { status('Digite seu nome e clique em Assistir'); $('nome').focus(); }
+  })();
+  $('btTelaCheia').onclick = () => { $('video').requestFullscreen && $('video').requestFullscreen(); };
+  function encerrar(){
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    if (peer) peer.destroy();
+    location.reload();
+  }
+  $('btSair').onclick = encerrar;
+})();
+</script>
+</body>
+</html>
