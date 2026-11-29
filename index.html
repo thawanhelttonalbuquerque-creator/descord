@@ -1202,6 +1202,8 @@ registerProcessor('portao-descord', PortaoDrocsid);
     surdo = !surdo; cfg.surdo = surdo; salvarCfg();
     som(surdo ? 'mutar' : 'desmutar');
     enviarParams(); aplicarVolumes(); atualizarBotoesVoz(); atualizarPresencas();
+    if (!surdo && assistindo) $('video').play().catch(()=>{});
+    if (vendo === 'voz') renderSalaVoz();
   }
   function atualizarBotoesVoz(){
     const micOff = !micLigado || surdo;
@@ -1436,7 +1438,11 @@ registerProcessor('portao-descord', PortaoDrocsid);
     grade.classList.toggle('faixa', temTela);
     $('volTelaCtl').hidden = !assistindo;
     if (aoVivo && !assistindo){ $('telaRotulo').textContent = '🔴 Você está ao vivo — ' + ((ps.filter(p => p.peer !== meuPeer).length) ? 'os outros clicam em "Assistir"' : 'ninguém mais na sala ainda'); }
-    if (assistindo){ $('telaRotulo').textContent = '🔴 Assistindo ' + assistindo.nome + ' '; const b = el('button', 'bt cinza', 'Parar de assistir'); b.style.cssText = 'padding:4px 10px;font-size:12px'; b.onclick = () => pararDeAssistir(); $('telaRotulo').append(b); }
+    if (assistindo){
+      $('telaRotulo').textContent = '🔴 Assistindo ' + assistindo.nome + ' ';
+      if (surdo){ const s = el('button', 'bt vermelho', '🎧 Seu áudio está desativado — clique para ouvir'); s.style.cssText = 'padding:4px 10px;font-size:12px'; s.onclick = () => alternarSurdo(); $('telaRotulo').append(s); }
+      const b = el('button', 'bt cinza', 'Parar de assistir'); b.style.cssText = 'padding:4px 10px;font-size:12px'; b.onclick = () => pararDeAssistir(); $('telaRotulo').append(b);
+    }
     if (!ps.length && meuPeer){ grade.append(el('div', null, 'Conectando...')); return; }
     ps.forEach(p => {
       const eu_ = p.peer === meuPeer;
@@ -1520,6 +1526,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
   // assistir a transmissão de alguém
   let assistindo = null, callTela = null;
   function assistir(p){
+    if (surdo) toast('Seu áudio está desativado (🎧): você vai ver a tela, mas sem som. Clique no 🎧 para ouvir.');
     if (!vozAtual) return;
     if (aoVivo){ toast('Pare a sua transmissão para assistir a de outra pessoa.'); return; }
     if (assistindo) pararDeAssistir(true);
