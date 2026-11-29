@@ -256,6 +256,7 @@
   .cartao-conta .av{width:64px;height:64px;font-size:26px}
 
   .aviso-bt{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);width:min(720px,calc(100% - 32px));background:#ffc35a;color:#2a1a00;padding:12px 16px;border-radius:16px;font-size:14px;line-height:1.4;z-index:3;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .aviso-nav{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 32px));background:#232b38f2;border:1px solid #ffffff1a;color:var(--txt);padding:10px 14px;border-radius:14px;font-size:13px;line-height:1.4;z-index:3}
   .aviso-bt.estatico{position:static;transform:none;width:auto;margin-bottom:12px;box-shadow:none}
   .diag{background:var(--trilho);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--sub);display:flex;flex-direction:column;gap:4px;margin-top:12px;overflow-wrap:anywhere}
   .diag b{color:var(--txt)}
@@ -352,6 +353,7 @@
           <div class="tela-rotulo" id="telaRotulo"></div>
           <button id="btSom" hidden>🔊 Clique para ativar o som</button>
           <div id="avisoSom" hidden>⚠ Sua tela está indo <b>sem som</b>. Clique em 🖥️ para escolher de novo e marque o som do PC.</div>
+          <div id="avisoSomNav" class="aviso-nav" hidden>ℹ️ O som de jogos e programas entra na transmissão, mas o de vídeos <b>tocando no navegador</b> (YouTube, Netflix...) não entra, para evitar eco. Para incluir: transmita só a <b>aba</b> do vídeo, ligue "Incluir o som do navegador" nas configurações, ou use o <b>programa Drocsid para Windows</b>.</div>
         </div>
         <div class="grade-voz" id="gradeVoz"></div>
       </div>
@@ -452,6 +454,10 @@
         <h3>Volume das transmissões <span class="valor" id="volTelaTxt">100%</span></h3>
         <input type="range" id="volTela" min="0" max="100">
       </div>
+      <div class="bloco" id="blocoSomNav">
+        <h3>Som da transmissão de tela</h3>
+        <div class="opcao"><div><div class="txt">Incluir o som do navegador na transmissão</div><div class="desc">No navegador, o Drocsid deixa o som do próprio navegador de fora para as vozes da sala não voltarem pela transmissão (eco). Só que isso também tira o som de vídeos do <b>YouTube, Netflix etc. abertos no navegador</b>. Ligue para incluir; aí quem fala pode se ouvir de volta. Outro jeito: transmitir só a <b>aba</b> do vídeo, ou usar o <b>programa Drocsid para Windows</b>, que não tem esse problema.</div></div><label class="chave"><input type="checkbox" id="optSomNav"><span></span></label></div>
+      </div>
       <div class="bloco">
         <h3>Som robótico ou picotando?</h3>
         <div class="aviso-bt estatico" id="avisoBTcfg" hidden>
@@ -531,7 +537,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
   // ================= CONFIGURAÇÕES LOCAIS =================
   const PADRAO = { entrada:'default', saida:'default', volEntrada:100, volSaida:100, volTela:100, sensAuto:true, sensDb:-50,
                    modo:'voz', teclaPtt:'KeyV', teclaNome:'V', ruido:true, eco:true, agc:true, volUsuarios:{}, mutados:{},
-                   mudo:false, surdo:false, ultimoServidor:null, ultimoCanal:{} };
+                   mudo:false, surdo:false, ultimoServidor:null, ultimoCanal:{}, somNavegador:false };
   let cfg = Object.assign({}, PADRAO);
   try { const s = JSON.parse(localStorage.getItem('descord-cfg') || '{}'); if (s && typeof s === 'object') cfg = Object.assign(cfg, s); } catch(e){}
   ['volUsuarios','mutados','ultimoCanal'].forEach(k => { if (typeof cfg[k] !== 'object' || !cfg[k]) cfg[k] = {}; });
@@ -1451,10 +1457,14 @@ registerProcessor('portao-descord', PortaoDrocsid);
   // ================= TRANSMITIR A TELA =================
   let aoVivo = false, telaBruta = null, streamTela = null, somTela = null;
   const telaCalls = new Map();   // peer do espectador -> call
+  // "Deixar o som do próprio Drocsid fora" evita eco (as vozes não voltam pela transmissão).
+  // No programa para Windows isso tira só o Drocsid. No NAVEGADOR, o Chrome/Edge tira o som de TODAS as abas
+  // (YouTube, Netflix...), então lá a pessoa escolhe nas configurações.
+  function semSomProprio(){ return APP ? true : !cfg.somNavegador; }
   async function capturar(){
     return navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: 30 },
-      audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false, restrictOwnAudio:true },
+      audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false, restrictOwnAudio: semSomProprio() },
       systemAudio: 'include', windowAudio: 'system', surfaceSwitching: 'include', selfBrowserSurface: 'exclude'
     });
   }
@@ -1463,7 +1473,13 @@ registerProcessor('portao-descord', PortaoDrocsid);
     somTela = faixa || telaDestino.stream.getAudioTracks()[0];
     telaCalls.forEach(c => { const pc = c.peerConnection; if (pc) pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'audio') s.replaceTrack(somTela); }); });
     $('avisoSom').hidden = !!faixa;
-    if (faixa){ try { faixa.applyConstraints({ restrictOwnAudio: true }).catch(()=>{}); } catch(e){} }
+    if (faixa){ try { faixa.applyConstraints({ restrictOwnAudio: semSomProprio() }).catch(()=>{}); } catch(e){} }
+    // avisa quem transmite a tela inteira pelo navegador que o som das abas não entra
+    let superficie = ''; try { superficie = tela.getVideoTracks()[0].getSettings().displaySurface || ''; } catch(e){}
+    if (faixa && !APP && semSomProprio() && superficie !== 'browser'){
+      $('avisoSomNav').hidden = false;
+      setTimeout(() => { $('avisoSomNav').hidden = true; }, 15000);
+    } else $('avisoSomNav').hidden = true;
   }
   async function alternarLive(){
     if (!vozAtual){ toast('Entre num canal de voz para transmitir.'); return; }
@@ -1485,7 +1501,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     aoVivo = false;
     telaCalls.forEach(c => { try { c.close(); } catch(e){} }); telaCalls.clear();
     if (telaBruta) telaBruta.getTracks().forEach(t => { t.onended = null; t.stop(); });
-    telaBruta = null; streamTela = null; $('avisoSom').hidden = true;
+    telaBruta = null; streamTela = null; $('avisoSom').hidden = true; $('avisoSomNav').hidden = true;
     if (!assistindo){ $('video').srcObject = null; }
     atualizarPresencas(); atualizarBotoesVoz(); if (vendo === 'voz') renderSalaVoz();
   }
@@ -1659,6 +1675,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     $('blocoPtt').hidden = cfg.modo !== 'ptt'; $('blocoSens').hidden = cfg.modo === 'ptt';
     $('teclaTxt').textContent = cfg.teclaNome;
     $('optCompat').checked = !!cfg.compat; mostrarDiagnostico();
+    $('optSomNav').checked = !!cfg.somNavegador; $('blocoSomNav').hidden = !!APP;
     if (!$('selEntrada').options.length){ preencher($('selEntrada'), [], cfg.entrada, 'Microfone'); preencher($('selSaida'), [], cfg.saida, 'Alto-falante'); }
     listarDispositivos();
     $('contaNome').textContent = eu.nome; $('contaEmail').textContent = eu.email; $('novoNome').value = eu.nome;
@@ -1675,6 +1692,12 @@ registerProcessor('portao-descord', PortaoDrocsid);
   $('btPermitir').onclick = async () => { if (await abrirMic()) toast('Microfone liberado.'); };
   $('btAvisoBTcfg').onclick = () => abrirConfig('voz');
   $('btEnviarDiag').onclick = enviarDiagnostico;
+  $('optSomNav').onchange = () => {
+    cfg.somNavegador = $('optSomNav').checked; salvarCfg();
+    if (telaBruta && telaBruta.getAudioTracks()[0]){ try { telaBruta.getAudioTracks()[0].applyConstraints({ restrictOwnAudio: semSomProprio() }).catch(()=>{}); } catch(e){} }
+    toast(cfg.somNavegador ? 'O som do navegador vai entrar na transmissão. Se alguém se ouvir de volta, desligue de novo.' : 'O som do navegador fica fora da transmissão (sem eco).');
+    if (aoVivo) toast('Para garantir, pare e comece a transmissão de novo.');
+  };
   $('optCompat').onchange = async () => {
     cfg.compat = $('optCompat').checked; salvarCfg();
     if (await confirmar('Recarregar o Drocsid', 'O modo de compatibilidade só vale depois de recarregar. ' + (vozAtual ? 'Você vai sair da sala de voz por um instante.' : ''), 'Recarregar agora')) { sairVoz(true); location.reload(); }
