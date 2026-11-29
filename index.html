@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Descord</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<meta name="theme-color" content="#1e1f22">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   /* Layout: trilho de servidores | canais + membros | palco da transmissão | chat */
@@ -132,7 +135,7 @@
   </nav>
 
   <aside class="canais">
-    <div class="cab-servidor">Descord</div>
+    <div class="cab-servidor">Descord<button class="bt-mini" id="btInstalar" hidden style="margin-left:auto">⬇ Instalar app</button></div>
     <div class="lista-canais">
       <div class="categoria">Canais de texto</div>
       <div class="canal"><span class="icone">#</span>chat-da-sala</div>
@@ -616,6 +619,18 @@
   $('btSair').onclick = encerrar;
   renderMembros();
   addMsg(null, 'Bem-vindo ao #chat-da-sala.');
+
+  // ===== APP INSTALÁVEL =====
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+  let pedidoInstalar = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; $('btInstalar').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('btInstalar').hidden = true; addMsg(null, 'Descord instalado! Ele aparece na área de trabalho e no menu Iniciar.'); });
+  $('btInstalar').onclick = async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    try { await pedidoInstalar.userChoice; } catch(e){}
+    pedidoInstalar = null; $('btInstalar').hidden = true;
+  };
 })();
 </script>
 </body>
