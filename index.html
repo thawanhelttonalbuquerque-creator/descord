@@ -72,6 +72,8 @@
         <button class="cinza" id="btLink" style="display:none">Copiar link</button>
         <span id="espectadores" style="color:var(--sub);font-size:13px"></span>
         <span style="flex:1"></span>
+        <button class="cinza" id="btMic" style="display:none">🎤 Ligar microfone</button>
+        <button class="verde" id="btSom" style="display:none">🔊 Ativar som</button>
         <button class="cinza" id="btTelaCheia">Tela cheia</button>
         <button class="cinza" id="btTrocar" style="display:none">Trocar tela</button>
         <button class="vermelho" id="btSair">Encerrar</button>
@@ -112,18 +114,60 @@
   function broadcast(obj, exceto){ conexoes.forEach((c,id)=>{ if(id!==exceto && c.conn.open) c.conn.send(obj); }); }
 
   async function capturar(){
-    return navigator.mediaDevices.getDisplayMedia({ video:{ frameRate:30 }, audio:true });
+    return navigator.mediaDevices.getDisplayMedia({
+      video:{ frameRate:30 },
+      audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false },
+      systemAudio:'include', windowAudio:'system', surfaceSwitching:'include'
+    });
+  }
+
+  // Mixer de áudio: som do PC + microfone viram UMA faixa que sempre existe
+  let ctxAudio = null, destino = null, fonteSistema = null, telaBruta = null;
+  let micStream = null, micGanho = null, micLigado = false;
+
+  function ligarSomDaTela(tela){
+    if (fonteSistema){ try{ fonteSistema.disconnect(); }catch(e){} fonteSistema = null; }
+    const faixa = tela.getAudioTracks()[0];
+    if (faixa){
+      fonteSistema = ctxAudio.createMediaStreamSource(new MediaStream([faixa]));
+      fonteSistema.connect(destino);
+      addMsg(null, '🔊 Som do PC sendo transmitido.');
+    } else {
+      addMsg(null, '⚠ Sem som do PC. Clique em "Trocar tela", escolha a aba "Tela inteira" e marque "Compartilhar também o áudio do sistema". (Janela avulsa não transmite som no Windows.) Você também pode ligar o microfone.');
+    }
+  }
+
+  function montarStream(tela){
+    return new MediaStream([tela.getVideoTracks()[0], destino.stream.getAudioTracks()[0]]);
   }
 
   // ===== HOST =====
   $('btTransmitir').onclick = async () => {
     salvarNome();
-    try { stream = await capturar(); } catch(e){ status('Captura cancelada'); return; }
+    ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
+    destino = ctxAudio.createMediaStreamDestination();
+    try { telaBruta = await capturar(); } catch(e){ status('Captura cancelada'); return; }
+    ctxAudio.resume();
     souHost = true;
-    $('video').srcObject = stream; $('video').muted = true;
-    mostrarVideo(); $('btTrocar').style.display = '';
-    stream.getVideoTracks()[0].onended = encerrar;
+    stream = montarStream(telaBruta);
+    $('video').srcObject = telaBruta; $('video').muted = true;
+    mostrarVideo(); $('btTrocar').style.display = ''; $('btMic').style.display = '';
+    telaBruta.getVideoTracks()[0].onended = encerrar;
+    ligarSomDaTela(telaBruta);
     criarSala();
+  };
+
+  $('btMic').onclick = async () => {
+    if (!micStream){
+      try { micStream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); }
+      catch(e){ addMsg(null, 'Não consegui acessar o microfone. Libere o microfone no cadeado ao lado do endereço.'); return; }
+      micGanho = ctxAudio.createGain(); micGanho.gain.value = 0;
+      ctxAudio.createMediaStreamSource(micStream).connect(micGanho); micGanho.connect(destino);
+    }
+    micLigado = !micLigado;
+    micGanho.gain.value = micLigado ? 1 : 0;
+    $('btMic').textContent = micLigado ? '🎤 Desligar microfone' : '🎤 Ligar microfone';
+    $('btMic').className = micLigado ? 'verde' : 'cinza';
   };
 
   function criarSala(tentativa=0){
@@ -166,13 +210,12 @@
     const vNovo = novo.getVideoTracks()[0];
     conexoes.forEach(c => {
       const pc = c.call && c.call.peerConnection; if (!pc) return;
-      pc.getSenders().forEach(s => {
-        if (s.track && s.track.kind === 'video') s.replaceTrack(vNovo);
-        if (s.track && s.track.kind === 'audio' && novo.getAudioTracks()[0]) s.replaceTrack(novo.getAudioTracks()[0]);
-      });
+      pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'video') s.replaceTrack(vNovo); });
     });
-    stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
-    stream = novo; $('video').srcObject = stream; vNovo.onended = encerrar;
+    telaBruta.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    telaBruta = novo; stream = montarStream(novo);
+    $('video').srcObject = novo; vNovo.onended = encerrar;
+    ligarSomDaTela(novo);
   };
 
   // ===== ESPECTADOR =====
@@ -189,13 +232,22 @@
     });
     peer.on('call', call => {
       call.answer();
-      call.on('stream', s => { $('video').srcObject = s; $('video').muted = false; $('video').play().catch(()=>{ $('video').muted = true; $('video').play(); addMsg(null,'Clique no vídeo para ativar o som.'); }); });
+      call.on('stream', s => {
+        $('video').srcObject = s; $('video').muted = false;
+        $('video').play().then(()=>{ $('btSom').style.display='none'; }).catch(()=>{
+          $('video').muted = true; $('video').play();
+          $('btSom').style.display = '';
+          addMsg(null, 'Clique em "🔊 Ativar som" para ouvir.');
+        });
+      });
     });
     peer.on('error', err => {
       status(err.type === 'peer-unavailable' ? 'Sala não encontrada' : 'Erro: ' + err.type);
     });
   };
-  $('video').onclick = () => { if (!souHost) $('video').muted = false; };
+  function ativarSom(){ if (souHost) return; $('video').muted = false; $('video').volume = 1; $('video').play().catch(()=>{}); $('btSom').style.display='none'; }
+  $('video').onclick = ativarSom;
+  $('btSom').onclick = ativarSom;
   $('codigoEntrada').addEventListener('keydown', e => { if (e.key === 'Enter') $('btAssistir').click(); });
 
   // ===== CHAT / COMUNS =====
