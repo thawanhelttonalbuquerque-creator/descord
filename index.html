@@ -89,6 +89,12 @@
   .redondo.vermelho{background:var(--vermelho);color:#fff}
   #btSom{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--verde);color:#fff;padding:10px 18px;border-radius:24px;font-weight:600;font-size:15px}
 
+  .medidor{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px;white-space:nowrap}
+  .medidor[hidden]{display:none}
+  .trilha-med{width:90px;height:8px;background:var(--trilho);border-radius:4px;overflow:hidden}
+  #barraMedidor{display:block;height:100%;width:0;background:var(--verde);transition:width .08s}
+  #avisoSom{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:#f0b232;color:#1e1f22;padding:10px 16px;border-radius:8px;font-size:14px;max-width:90%;text-align:center}
+
   /* Chat */
   .chat{width:340px;background:var(--fundo);display:flex;flex-direction:column;border-left:1px solid var(--borda);flex-shrink:0}
   #msgs{flex:1;overflow:auto;padding:16px 0}
@@ -152,6 +158,7 @@
       <span class="titulo">Transmissão</span>
       <span class="divisor"></span>
       <span class="extra" id="extra">Entre ou crie uma sala</span>
+      <span class="medidor" id="medidor" hidden><span id="rotuloMedidor">Som</span><span class="trilha-med"><span id="barraMedidor"></span></span></span>
     </header>
 
     <div id="inicio">
@@ -182,6 +189,7 @@
     <div id="areaVideo">
       <video id="video" autoplay playsinline></video>
       <button id="btSom" style="display:none">🔊 Ativar som</button>
+      <div id="avisoSom" hidden>⚠ Sua tela está indo <b>sem som</b>. Clique em 🖥️ embaixo, vá na aba <b>Tela inteira</b> e marque <b>Compartilhar também o áudio do sistema</b>.</div>
       <div class="controles">
         <button class="redondo" id="btTrocar" title="Trocar tela" style="display:none">🖥️</button>
         <button class="redondo" id="btTelaCheia" title="Tela cheia">⛶</button>
@@ -381,6 +389,8 @@
       if (souHost) return;
       call.answer();
       call.on('stream', s => {
+        medir(s, 'Som da transmissão');
+        s.onaddtrack = () => medir(s, 'Som da transmissão');
         $('video').srcObject = s; $('video').muted = false;
         $('video').play().then(()=>{ $('btSom').style.display='none'; }).catch(()=>{
           $('video').muted = true; $('video').play();
@@ -394,22 +404,56 @@
   async function capturar(){
     return navigator.mediaDevices.getDisplayMedia({
       video:{ frameRate:30 },
-      audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false },
-      systemAudio:'include', windowAudio:'system', surfaceSwitching:'include'
+      // restrictOwnAudio: o som que o PRÓPRIO Descord toca (vozes dos outros) fica fora da transmissão,
+      // senão quem fala ouve a própria voz de volta.
+      audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false, restrictOwnAudio:true },
+      systemAudio:'include', windowAudio:'system', surfaceSwitching:'include', selfBrowserSurface:'exclude'
     });
   }
+  // O som do PC vai DIRETO (sem passar pelo mixer). Se a tela veio sem som, vai uma faixa muda
+  // só para a conexão já ter lugar para o som quando a pessoa trocar de tela.
+  let somTela = null;
   function ligarSomDaTela(tela){
-    if (fonteSistema){ try{ fonteSistema.disconnect(); }catch(e){} fonteSistema = null; }
     const faixa = tela.getAudioTracks()[0];
+    somTela = faixa || telaDestino.stream.getAudioTracks()[0];
+    conexoes.forEach(c => {
+      const pc = c.call && c.call.peerConnection; if (!pc) return;
+      pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'audio') s.replaceTrack(somTela); });
+    });
+    medir(faixa ? new MediaStream([faixa]) : null, 'Som do PC');
+    $('avisoSom').hidden = !!faixa;
     if (faixa){
-      fonteSistema = ctxAudio.createMediaStreamSource(new MediaStream([faixa]));
-      fonteSistema.connect(telaDestino);
-      addMsg(null, 'Som do PC sendo transmitido.');
-    } else {
-      addMsg(null, 'Sem som do PC. Clique em 🖥️ (Trocar tela), escolha "Tela inteira" e marque "Compartilhar também o áudio do sistema". Janela avulsa não transmite som no Windows.');
+      addMsg(null, 'Som do PC sendo transmitido. Veja a barrinha "Som do PC" no topo: ela deve mexer quando sai som.');
+      let semEco = false;
+      try { semEco = !!(faixa.getSettings && faixa.getSettings().restrictOwnAudio); } catch(e){}
+      if (!semEco){
+        try { faixa.applyConstraints({ restrictOwnAudio:true }).catch(()=>{}); } catch(e){}
+        const suporta = !!(navigator.mediaDevices.getSupportedConstraints && navigator.mediaDevices.getSupportedConstraints().restrictOwnAudio);
+        if (!suporta) addMsg(null, '⚠ Seu Chrome não consegue tirar as vozes do Descord do som do PC, então quem fala pode se ouvir de volta. Atualize o Chrome (menu ⋮ > Ajuda > Sobre o Google Chrome) ou transmita uma "Guia do Chrome" em vez da tela inteira.');
+      }
     }
+    else addMsg(null, 'A tela foi escolhida SEM som. Clique em 🖥️ e escolha "Tela inteira" marcando "Compartilhar também o áudio do sistema".');
   }
-  function montarStream(tela){ return new MediaStream([tela.getVideoTracks()[0], telaDestino.stream.getAudioTracks()[0]]); }
+  function montarStream(tela){ return new MediaStream([tela.getVideoTracks()[0], somTela]); }
+
+  // Medidor de volume (só para ver se tem som)
+  let analisador = null, fonteMedidor = null, loopMedidor = 0;
+  function medir(st, rotulo){
+    $('rotuloMedidor').textContent = rotulo;
+    $('medidor').hidden = false;
+    if (fonteMedidor){ try{ fonteMedidor.disconnect(); }catch(e){} fonteMedidor = null; }
+    if (!st || !st.getAudioTracks().length || !ctxAudio){ $('barraMedidor').style.width = '0%'; $('rotuloMedidor').textContent = rotulo + ': sem som'; return; }
+    if (!analisador){ analisador = ctxAudio.createAnalyser(); analisador.fftSize = 512; }
+    fonteMedidor = ctxAudio.createMediaStreamSource(st); fonteMedidor.connect(analisador);
+    const dados = new Uint8Array(analisador.fftSize);
+    cancelAnimationFrame(loopMedidor);
+    (function passo(){
+      analisador.getByteTimeDomainData(dados);
+      let pico = 0; for (const v of dados) pico = Math.max(pico, Math.abs(v - 128));
+      $('barraMedidor').style.width = Math.min(100, pico / 128 * 250) + '%';
+      loopMedidor = requestAnimationFrame(passo);
+    })();
+  }
 
   // ===== HOST =====
   $('btTransmitir').onclick = async () => {
@@ -417,11 +461,11 @@
     try { telaBruta = await capturar(); } catch(e){ status('Captura cancelada'); return; }
     ctxAudio.resume();
     souHost = true;
+    ligarSomDaTela(telaBruta);
     streamTela = montarStream(telaBruta);
     $('video').srcObject = telaBruta; $('video').muted = true;
     mostrarVideo(); $('btTrocar').style.display = ''; mostrarControlesVoz();
     telaBruta.getVideoTracks()[0].onended = encerrar;
-    ligarSomDaTela(telaBruta);
     criarSala();
   };
 
@@ -472,9 +516,8 @@
       pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'video') s.replaceTrack(vNovo); });
     });
     telaBruta.getTracks().forEach(t => { t.onended = null; t.stop(); });
-    telaBruta = novo; streamTela = montarStream(novo);
+    telaBruta = novo; ligarSomDaTela(novo); streamTela = montarStream(novo);
     $('video').srcObject = novo; vNovo.onended = encerrar;
-    ligarSomDaTela(novo);
   };
 
   // ===== ESPECTADOR =====
