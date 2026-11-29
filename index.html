@@ -279,10 +279,31 @@
     $('btSurdo').title = surdo ? 'Voltar a ouvir' : 'Silenciar tudo';
   }
 
+  // A voz sai DIRETO do microfone (sem mixer). Antes de ligar o microfone vai uma faixa muda.
+  let vozAtual = null;
+  function faixaVoz(){ return vozAtual || vozDestino.stream.getAudioTracks()[0]; }
+  function streamVoz(){ return new MediaStream([faixaVoz()]); }
+
+  // Qualidade: áudio com prioridade alta e vídeo com limite, para a voz não "robotizar" quando a internet aperta
+  function ajustarQualidade(call){
+    const aplicar = () => {
+      const pc = call && call.peerConnection; if (!pc) return;
+      pc.getSenders().forEach(s => {
+        if (!s.track) return;
+        const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        if (s.track.kind === 'audio'){ p.encodings[0].priority = 'high'; p.encodings[0].networkPriority = 'high'; p.encodings[0].maxBitrate = 96000; }
+        else { p.encodings[0].maxBitrate = 2500000; p.encodings[0].priority = 'low'; p.degradationPreference = 'maintain-resolution'; }
+        s.setParameters(p).catch(()=>{});
+      });
+    };
+    setTimeout(aplicar, 1500); setTimeout(aplicar, 5000);
+  }
+
   function registrarVoz(call){
     const reg = { call, audio:null };
     const antigo = vozCalls.get(call.peer); if (antigo && antigo.call !== call) fecharVoz(call.peer);
     vozCalls.set(call.peer, reg);
+    ajustarQualidade(call);
     call.on('stream', s => {
       if (!reg.audio){ reg.audio = document.createElement('audio'); reg.audio.autoplay = true; document.body.append(reg.audio); }
       reg.audio.srcObject = s; aplicarMudos();
@@ -303,7 +324,7 @@
     [...vozCalls.keys()].forEach(id => { if (!ids.has(id)) fecharVoz(id); });
     lista.forEach(m => {
       if (!peer || m.id === peer.id || vozCalls.has(m.id)) return;
-      if (peer.id < m.id) registrarVoz(peer.call(m.id, vozDestino.stream, { metadata:{ tipo:'voz' } }));
+      if (peer.id < m.id) registrarVoz(peer.call(m.id, streamVoz(), { metadata:{ tipo:'voz' } }));
     });
     renderMembros();
   }
@@ -335,11 +356,15 @@
     if (!micStream){
       try { micStream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true } }); }
       catch(e){ addMsg(null, 'Não consegui acessar o microfone. Libere o microfone no cadeado ao lado do endereço.'); return; }
-      micGanho = ctxAudio.createGain(); micGanho.gain.value = 0;
-      ctxAudio.createMediaStreamSource(micStream).connect(micGanho); micGanho.connect(vozDestino);
+      vozAtual = micStream.getAudioTracks()[0];
+      try { vozAtual.contentHint = 'speech'; } catch(e){}
+      vozCalls.forEach(v => {
+        const pc = v.call && v.call.peerConnection; if (!pc) return;
+        pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'audio') s.replaceTrack(vozAtual); });
+      });
     }
     micLigado = !micLigado;
-    micGanho.gain.value = micLigado ? 1 : 0;
+    vozAtual.enabled = micLigado;
     $('btMic').classList.toggle('desligado', !micLigado);
     $('btMic').title = micLigado ? 'Desligar microfone' : 'Ligar microfone';
     enviarEstado();
@@ -385,7 +410,7 @@
   // Ligações que chegam: voz (todo mundo) ou tela (espectador)
   function configurarChamadas(){
     peer.on('call', call => {
-      if (call.metadata && call.metadata.tipo === 'voz'){ call.answer(vozDestino.stream); registrarVoz(call); return; }
+      if (call.metadata && call.metadata.tipo === 'voz'){ call.answer(streamVoz()); registrarVoz(call); return; }
       if (souHost) return;
       call.answer();
       call.on('stream', s => {
@@ -487,6 +512,7 @@
       conn.on('open', () => {
         const nome = ((conn.metadata && conn.metadata.nome) || 'Anônimo').slice(0,24);
         const call = peer.call(conn.peer, streamTela, { metadata:{ tipo:'tela' } });
+        ajustarQualidade(call);
         conexoes.set(conn.peer, { conn, call, nome, mudo:true });
         addMsg(null, nome + ' entrou na sala.');
         broadcast({ t:'sis', texto: nome + ' entrou na sala.' }, conn.peer);
