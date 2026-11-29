@@ -6,112 +6,390 @@
 <title>Descord</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
-  :root{--bg:#1e1f22;--painel:#2b2d31;--painel2:#313338;--txt:#f2f3f5;--sub:#b5bac1;--acento:#5865f2;--verde:#23a55a;--vermelho:#da373c}
+  /* Layout: trilho de servidores | canais + membros | palco da transmissão | chat */
+  :root{
+    --trilho:#1e1f22; --lateral:#2b2d31; --fundo:#313338; --chat:#2b2d31; --campo:#383a40;
+    --hover:#35373c; --ativo:#404249; --txt:#f2f3f5; --sub:#b5bac1; --mudo:#949ba4;
+    --acento:#5865f2; --verde:#23a55a; --vermelho:#da373c; --borda:#1f2023;
+    --fonte:"gg sans","Noto Sans","Segoe UI",system-ui,sans-serif;
+  }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
-  header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--painel);border-bottom:1px solid #111}
-  header h1{font-size:17px;margin:0}
-  .ponto{width:10px;height:10px;border-radius:50%;background:#666}
-  .ponto.on{background:var(--vermelho);box-shadow:0 0 8px var(--vermelho)}
-  #status{color:var(--sub);font-size:13px;margin-left:auto}
-  main{flex:1;display:flex;min-height:0}
-  #palco{flex:1;display:flex;flex-direction:column;padding:16px;gap:12px;min-width:0}
-  #inicio{margin:auto;max-width:520px;width:100%;display:flex;flex-direction:column;gap:14px}
-  .card{background:var(--painel);border-radius:10px;padding:18px}
-  .card h2{margin:0 0 6px;font-size:16px}
-  .card p{margin:0 0 12px;color:var(--sub);font-size:13px}
-  input{background:var(--bg);border:1px solid #444;color:var(--txt);padding:9px 10px;border-radius:6px;font-size:14px;width:100%}
-  button{background:var(--acento);color:#fff;border:0;padding:9px 16px;border-radius:6px;font-size:14px;cursor:pointer;white-space:nowrap}
-  button:hover{filter:brightness(1.1)}
-  button.verde{background:var(--verde)} button.vermelho{background:var(--vermelho)} button.cinza{background:#4e5058}
+  html,body{height:100%}
+  body{margin:0;background:var(--fundo);color:var(--txt);font-family:var(--fonte);font-size:15px;overflow:hidden}
+  button{font-family:inherit;cursor:pointer;border:0}
+  input{font-family:inherit}
+  #app{display:flex;height:100%}
+
+  /* Trilho de servidores */
+  .trilho{width:72px;background:var(--trilho);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:8px;flex-shrink:0}
+  .bolha{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;font-weight:700;font-size:18px;background:var(--acento);color:#fff;position:relative}
+  .bolha::before{content:"";position:absolute;left:-16px;width:4px;height:40px;border-radius:0 4px 4px 0;background:#fff}
+  .bolha.cinza{background:var(--fundo);color:var(--verde);border-radius:50%;font-size:24px;font-weight:400}
+  .bolha.cinza::before{display:none}
+  .sep{width:32px;height:2px;background:var(--fundo);border-radius:1px}
+
+  /* Coluna de canais */
+  .canais{width:240px;background:var(--lateral);display:flex;flex-direction:column;flex-shrink:0}
+  .cab-servidor{height:48px;padding:0 16px;display:flex;align-items:center;font-weight:600;border-bottom:1px solid var(--borda);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .lista-canais{flex:1;overflow:auto;padding:16px 8px}
+  .categoria{font-size:12px;font-weight:600;color:var(--mudo);text-transform:uppercase;letter-spacing:.02em;padding:0 8px 4px;margin-top:16px}
+  .categoria:first-child{margin-top:0}
+  .canal{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:4px;color:var(--mudo);font-weight:500}
+  .canal.ativo{background:var(--ativo);color:var(--txt)}
+  .canal .icone{font-size:18px;width:20px;text-align:center;opacity:.8}
+  .membros{padding-left:28px;display:flex;flex-direction:column;gap:2px;margin-top:2px}
+  .membro{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:4px;color:var(--sub);font-size:14px}
+  .membro .av{width:24px;height:24px;font-size:11px}
+  .membro .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .membro .mudo{color:var(--vermelho);font-size:12px}
+  .membro .bt-mutar{background:transparent;color:var(--mudo);font-size:14px;padding:2px 4px;border-radius:4px}
+  .membro .bt-mutar:hover{background:var(--hover);color:var(--txt)}
+  .membro .bt-mutar.ativo{color:var(--vermelho)}
+  .membro.falando .av{box-shadow:0 0 0 2px var(--verde)}
+  .aovivo{background:var(--vermelho);color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:auto}
+  .painel-usuario{height:52px;background:#232428;display:flex;align-items:center;gap:8px;padding:0 8px}
+  .painel-usuario .info{flex:1;min-width:0;line-height:1.15}
+  .painel-usuario .nome{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .painel-usuario .estado{font-size:12px;color:var(--mudo)}
+  .ic{width:32px;height:32px;border-radius:4px;background:transparent;color:var(--sub);font-size:17px;display:grid;place-items:center}
+  .ic:hover{background:var(--hover);color:var(--txt)}
+  .ic.desligado{color:var(--vermelho)}
+  .av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex-shrink:0;font-size:14px;position:relative}
+  .av.online::after{content:"";position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;background:var(--verde);border:3px solid #232428}
+
+  /* Palco */
+  .palco{flex:1;display:flex;flex-direction:column;min-width:0;background:#000}
+  .cab-canal{height:48px;padding:0 16px;display:flex;align-items:center;gap:10px;background:var(--fundo);border-bottom:1px solid var(--borda);box-shadow:0 1px 2px rgba(0,0,0,.2);flex-shrink:0;flex-wrap:nowrap;overflow:hidden}
+  .cab-canal .titulo{font-weight:600;white-space:nowrap}
+  .cab-canal .divisor{width:1px;height:24px;background:#3f4147}
+  .cab-canal .extra{color:var(--sub);font-size:14px;white-space:nowrap;display:flex;align-items:center;gap:8px}
+  .codigo{font-family:Consolas,monospace;background:var(--trilho);padding:2px 8px;border-radius:4px;color:var(--txt);letter-spacing:1px}
+  .bt-mini{background:var(--campo);color:var(--txt);font-size:13px;padding:4px 10px;border-radius:4px}
+  .bt-mini:hover{background:var(--ativo)}
+
+  #inicio{flex:1;overflow:auto;background:var(--fundo);display:flex;align-items:center;justify-content:center;padding:24px 16px}
+  .boas-vindas{max-width:480px;width:100%;display:flex;flex-direction:column;gap:16px}
+  .boas-vindas h1{font-size:28px;margin:0 0 4px;text-align:center}
+  .boas-vindas .sub{color:var(--sub);text-align:center;margin:0 0 8px}
+  .card{background:var(--lateral);border-radius:8px;padding:16px}
+  .card label{display:block;font-size:12px;font-weight:700;color:var(--sub);text-transform:uppercase;margin-bottom:8px}
+  .card p{margin:0 0 12px;color:var(--sub);font-size:14px}
+  .campo{background:var(--trilho);border:0;color:var(--txt);padding:10px;border-radius:4px;font-size:15px;width:100%;outline:none}
   .linha{display:flex;gap:8px}
-  #areaVideo{flex:1;display:none;flex-direction:column;gap:10px;min-height:0}
-  video{flex:1;width:100%;min-height:0;background:#000;border-radius:10px;object-fit:contain}
-  #barra{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  #codigo{font-family:Consolas,monospace;font-size:20px;letter-spacing:2px;background:var(--painel);padding:6px 12px;border-radius:6px}
-  aside{width:300px;background:var(--painel);display:flex;flex-direction:column;border-left:1px solid #111}
-  aside h3{margin:0;padding:12px 14px;font-size:13px;color:var(--sub);text-transform:uppercase;border-bottom:1px solid #222}
-  #msgs{flex:1;overflow:auto;padding:10px 14px;font-size:14px;display:flex;flex-direction:column;gap:8px}
-  .msg b{color:#c9cdfb} .msg.sis{color:var(--sub);font-style:italic;font-size:12px}
-  #formChat{display:flex;gap:6px;padding:10px;border-top:1px solid #222}
-  @media (max-width:760px){main{flex-direction:column} aside{width:100%;height:240px}}
+  .bt{background:var(--acento);color:#fff;padding:10px 16px;border-radius:4px;font-size:14px;font-weight:500;white-space:nowrap}
+  .bt:hover{filter:brightness(1.1)}
+  .bt.verde{background:var(--verde)}
+
+  #areaVideo{flex:1;display:none;flex-direction:column;min-height:0;position:relative}
+  #video{flex:1;width:100%;min-height:0;background:#000;object-fit:contain}
+  .controles{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:10px;background:rgba(17,18,20,.85);padding:10px 14px;border-radius:12px}
+  .redondo{width:48px;height:48px;border-radius:50%;background:var(--campo);color:var(--txt);font-size:20px;display:grid;place-items:center}
+  .redondo:hover{background:var(--ativo)}
+  .redondo.ligado{background:var(--txt);color:#000}
+  .redondo.vermelho{background:var(--vermelho);color:#fff}
+  #btSom{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--verde);color:#fff;padding:10px 18px;border-radius:24px;font-weight:600;font-size:15px}
+
+  /* Chat */
+  .chat{width:340px;background:var(--fundo);display:flex;flex-direction:column;border-left:1px solid var(--borda);flex-shrink:0}
+  #msgs{flex:1;overflow:auto;padding:16px 0}
+  .msg{display:flex;gap:14px;padding:4px 16px;margin-top:12px}
+  .msg:hover{background:#2e3035}
+  .msg .corpo{min-width:0}
+  .msg .topo{display:flex;align-items:baseline;gap:8px}
+  .msg .autor{font-weight:600}
+  .msg .hora{font-size:12px;color:var(--mudo)}
+  .msg .texto{color:#dbdee1;word-wrap:break-word;line-height:1.35}
+  .msg.av-av .av{width:40px;height:40px}
+  .sis{color:var(--mudo);font-size:13px;padding:2px 16px 2px 70px;margin-top:6px;position:relative}
+  .sis::before{content:"→";position:absolute;left:30px;color:var(--verde)}
+  #formChat{padding:0 16px 20px}
+  #txtChat{background:var(--campo);border:0;color:var(--txt);padding:12px 14px;border-radius:8px;font-size:15px;width:100%;outline:none}
+
+  :focus-visible{outline:2px solid var(--acento);outline-offset:2px}
+  @media (max-width:900px){ .chat{width:280px} }
+  @media (max-width:760px){
+    body{overflow:auto}
+    #app{flex-direction:column;height:auto;min-height:100%}
+    .trilho,.canais{display:none}
+    .palco{min-height:60vh}
+    .chat{width:100%;height:340px;border-left:0}
+    .cab-canal{overflow-x:auto}
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="ponto" id="ponto"></div>
-  <h1>Descord</h1>
-  <span id="status">Desconectado</span>
-</header>
-<main>
-  <section id="palco">
+<div id="app">
+  <nav class="trilho" aria-label="Servidores">
+    <div class="bolha" title="Descord">D</div>
+    <div class="sep"></div>
+    <div class="bolha cinza" title="Transmissão">+</div>
+  </nav>
+
+  <aside class="canais">
+    <div class="cab-servidor">Descord</div>
+    <div class="lista-canais">
+      <div class="categoria">Canais de texto</div>
+      <div class="canal"><span class="icone">#</span>chat-da-sala</div>
+      <div class="categoria">Canais de voz</div>
+      <div class="canal ativo"><span class="icone">🔊</span>Transmissão</div>
+      <div class="membros" id="listaMembros"></div>
+    </div>
+    <div class="painel-usuario">
+      <div class="av online" id="meuAvatar">?</div>
+      <div class="info">
+        <div class="nome" id="meuNomeTxt">Você</div>
+        <div class="estado" id="status">Online</div>
+      </div>
+      <button class="ic desligado" id="btMic" title="Ligar microfone" style="display:none">🎤</button>
+      <button class="ic" id="btSurdo" title="Silenciar tudo" style="display:none">🎧</button>
+      <button class="ic" id="btSair" title="Sair da sala">📞</button>
+    </div>
+  </aside>
+
+  <section class="palco">
+    <header class="cab-canal">
+      <span style="color:var(--mudo);font-size:20px">🔊</span>
+      <span class="titulo">Transmissão</span>
+      <span class="divisor"></span>
+      <span class="extra" id="extra">Entre ou crie uma sala</span>
+    </header>
+
     <div id="inicio">
-      <div class="card">
-        <h2>Seu nome</h2>
-        <input id="nome" placeholder="Como você aparece no chat" maxlength="24">
-      </div>
-      <div class="card">
-        <h2>Transmitir minha tela</h2>
-        <p>Gera um código de sala. Passe o código para quem vai assistir.</p>
-        <button class="verde" id="btTransmitir">Transmitir tela</button>
-      </div>
-      <div class="card">
-        <h2>Assistir uma transmissão</h2>
-        <p>Digite o código que a pessoa que está transmitindo te passou.</p>
-        <div class="linha">
-          <input id="codigoEntrada" placeholder="Ex.: 4821" maxlength="6" inputmode="numeric">
-          <button id="btAssistir">Assistir</button>
+      <div class="boas-vindas">
+        <div>
+          <h1>Bem-vindo ao Descord</h1>
+          <p class="sub">Transmita sua tela ou assista a de um amigo.</p>
+        </div>
+        <div class="card">
+          <label for="nome">Seu nome</label>
+          <input class="campo" id="nome" placeholder="Como você aparece no chat" maxlength="24">
+        </div>
+        <div class="card">
+          <label>Transmitir minha tela</label>
+          <p>Cria uma sala e gera um código para passar para quem vai assistir.</p>
+          <button class="bt verde" id="btTransmitir">Entrar ao vivo</button>
+        </div>
+        <div class="card">
+          <label for="codigoEntrada">Assistir uma transmissão</label>
+          <div class="linha">
+            <input class="campo" id="codigoEntrada" placeholder="Código da sala, ex.: 4821" maxlength="6" inputmode="numeric">
+            <button class="bt" id="btAssistir">Assistir</button>
+          </div>
         </div>
       </div>
     </div>
+
     <div id="areaVideo">
-      <div id="barra">
-        <span id="rotuloCodigo" style="color:var(--sub);font-size:13px">Código da sala:</span>
-        <span id="codigo">—</span>
-        <button class="cinza" id="btCopiar">Copiar código</button>
-        <button class="cinza" id="btLink" style="display:none">Copiar link</button>
-        <span id="espectadores" style="color:var(--sub);font-size:13px"></span>
-        <span style="flex:1"></span>
-        <button class="cinza" id="btMic" style="display:none">🎤 Ligar microfone</button>
-        <button class="verde" id="btSom" style="display:none">🔊 Ativar som</button>
-        <button class="cinza" id="btTelaCheia">Tela cheia</button>
-        <button class="cinza" id="btTrocar" style="display:none">Trocar tela</button>
-        <button class="vermelho" id="btSair">Encerrar</button>
-      </div>
       <video id="video" autoplay playsinline></video>
+      <button id="btSom" style="display:none">🔊 Ativar som</button>
+      <div class="controles">
+        <button class="redondo" id="btTrocar" title="Trocar tela" style="display:none">🖥️</button>
+        <button class="redondo" id="btTelaCheia" title="Tela cheia">⛶</button>
+        <button class="redondo vermelho" id="btEncerrar" title="Encerrar">📞</button>
+      </div>
     </div>
   </section>
-  <aside>
-    <h3>Chat da sala</h3>
+
+  <aside class="chat">
+    <header class="cab-canal" style="background:var(--fundo)">
+      <span style="color:var(--mudo);font-size:20px">#</span>
+      <span class="titulo">chat-da-sala</span>
+    </header>
     <div id="msgs"></div>
     <form id="formChat">
-      <input id="txtChat" placeholder="Mensagem..." autocomplete="off">
-      <button>Enviar</button>
+      <input id="txtChat" placeholder="Conversar em #chat-da-sala" autocomplete="off">
     </form>
   </aside>
-</main>
+</div>
+
 <script>
 (function(){
   const $ = id => document.getElementById(id);
   const PREFIXO = 'telaaovivo-vtv-';
-  let peer = null, stream = null, souHost = false;
-  const conexoes = new Map();   // host: id -> {conn, call, nome}
+  let peer = null, souHost = false, codigoSala = '';
+  const conexoes = new Map();   // host: peerId -> {conn, call, nome, mudo}
   let connHost = null;          // espectador: conexão com o host
 
   try { $('nome').value = localStorage.getItem('tav-nome') || ''; } catch(e){}
   const meuNome = () => ($('nome').value.trim() || 'Anônimo');
 
-  function status(t, aoVivo){ $('status').textContent = t; $('ponto').classList.toggle('on', !!aoVivo); }
+  // ---------- visual ----------
+  const CORES = ['#5865f2','#3ba55c','#faa61a','#ed4245','#eb459e','#7289da','#1abc9c','#e67e22'];
+  function corDe(nome){ let h = 0; for (const ch of nome) h = (h*31 + ch.charCodeAt(0)) >>> 0; return CORES[h % CORES.length]; }
+  function avatar(nome){
+    const a = document.createElement('div'); a.className = 'av';
+    a.style.background = corDe(nome); a.textContent = (nome[0] || '?').toUpperCase();
+    return a;
+  }
+  function atualizarPainel(){
+    const n = meuNome();
+    $('meuNomeTxt').textContent = n;
+    $('meuAvatar').textContent = (n[0] || '?').toUpperCase();
+    $('meuAvatar').style.background = corDe(n);
+  }
+  $('nome').addEventListener('input', atualizarPainel); atualizarPainel();
+
+  function status(t){ $('status').textContent = t; }
+  function hora(){ return new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); }
   function addMsg(nome, texto){
-    const d = document.createElement('div');
-    if (nome === null){ d.className = 'msg sis'; d.textContent = texto; }
-    else { d.className = 'msg'; const b = document.createElement('b'); b.textContent = nome + ': '; d.append(b, document.createTextNode(texto)); }
+    let d;
+    if (nome === null){ d = document.createElement('div'); d.className = 'sis'; d.textContent = texto; }
+    else {
+      d = document.createElement('div'); d.className = 'msg';
+      const corpo = document.createElement('div'); corpo.className = 'corpo';
+      const topo = document.createElement('div'); topo.className = 'topo';
+      const autor = document.createElement('span'); autor.className = 'autor'; autor.textContent = nome; autor.style.color = corDe(nome);
+      const h = document.createElement('span'); h.className = 'hora'; h.textContent = 'Hoje às ' + hora();
+      const t = document.createElement('div'); t.className = 'texto'; t.textContent = texto;
+      const a = avatar(nome); a.style.width = a.style.height = '40px';
+      topo.append(autor, h); corpo.append(topo, t); d.append(a, corpo);
+    }
     $('msgs').append(d); $('msgs').scrollTop = 1e9;
   }
+
+  // ---------- áudio ----------
+  // Cada pessoa tem uma faixa de voz que sempre existe (silenciosa até ligar o microfone).
+  // O host tem ainda uma faixa separada com o som do PC, que vai junto com a tela.
+  let ctxAudio = null, vozDestino = null, telaDestino = null, fonteSistema = null, telaBruta = null, streamTela = null;
+  let micStream = null, micGanho = null, micLigado = false, surdo = false;
+  const vozCalls = new Map();          // peerId -> {call, audio}
+  const mutadosLocal = new Set();      // quem EU mutei (só para mim)
+  let membros = [];
+
+  function iniciarAudio(){
+    if (ctxAudio) return;
+    ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
+    vozDestino = ctxAudio.createMediaStreamDestination();
+    telaDestino = ctxAudio.createMediaStreamDestination();
+  }
+  document.addEventListener('click', () => { if (ctxAudio && ctxAudio.state !== 'running') ctxAudio.resume(); });
+
+  function aplicarMudos(){
+    vozCalls.forEach((v, id) => { if (v.audio){ v.audio.muted = surdo || mutadosLocal.has(id); if (!v.audio.muted) v.audio.play().catch(()=>{}); } });
+    if (!souHost) $('video').volume = surdo ? 0 : 1;
+    $('btSurdo').classList.toggle('desligado', surdo);
+    $('btSurdo').title = surdo ? 'Voltar a ouvir' : 'Silenciar tudo';
+  }
+
+  function registrarVoz(call){
+    const reg = { call, audio:null };
+    const antigo = vozCalls.get(call.peer); if (antigo && antigo.call !== call) fecharVoz(call.peer);
+    vozCalls.set(call.peer, reg);
+    call.on('stream', s => {
+      if (!reg.audio){ reg.audio = document.createElement('audio'); reg.audio.autoplay = true; document.body.append(reg.audio); }
+      reg.audio.srcObject = s; aplicarMudos();
+    });
+    call.on('close', () => { if (vozCalls.get(call.peer) === reg) fecharVoz(call.peer); });
+    call.on('error', () => { if (vozCalls.get(call.peer) === reg) fecharVoz(call.peer); });
+  }
+  function fecharVoz(id){
+    const v = vozCalls.get(id); if (!v) return;
+    vozCalls.delete(id);
+    try { v.call.close(); } catch(e){}
+    if (v.audio){ v.audio.srcObject = null; v.audio.remove(); }
+  }
+  // Liga a voz com todo mundo da lista (quem tem o id "menor" é quem liga, para não ligar duas vezes)
+  function sincronizarVoz(lista){
+    membros = lista;
+    const ids = new Set(lista.map(m => m.id));
+    [...vozCalls.keys()].forEach(id => { if (!ids.has(id)) fecharVoz(id); });
+    lista.forEach(m => {
+      if (!peer || m.id === peer.id || vozCalls.has(m.id)) return;
+      if (peer.id < m.id) registrarVoz(peer.call(m.id, vozDestino.stream, { metadata:{ tipo:'voz' } }));
+    });
+    renderMembros();
+  }
+
+  function renderMembros(){
+    const box = $('listaMembros'); box.textContent = '';
+    membros.forEach(m => {
+      const eu = peer && m.id === peer.id;
+      const li = document.createElement('div'); li.className = 'membro';
+      const nome = document.createElement('span'); nome.className = 'nm'; nome.textContent = m.nome + (eu ? ' (você)' : '');
+      li.append(avatar(m.nome), nome);
+      if (m.mudo){ const mi = document.createElement('span'); mi.className = 'mudo'; mi.title = 'Microfone desligado'; mi.textContent = '🚫🎤'; li.append(mi); }
+      if (m.host){ const b = document.createElement('span'); b.className = 'aovivo'; b.textContent = 'AO VIVO'; li.append(b); }
+      if (!eu){
+        const bt = document.createElement('button');
+        const mutado = mutadosLocal.has(m.id);
+        bt.className = 'bt-mutar' + (mutado ? ' ativo' : '');
+        bt.textContent = mutado ? '🔇' : '🔊';
+        bt.title = mutado ? 'Desmutar ' + m.nome + ' (só para você)' : 'Mutar ' + m.nome + ' (só para você)';
+        bt.onclick = () => { if (mutadosLocal.has(m.id)) mutadosLocal.delete(m.id); else mutadosLocal.add(m.id); aplicarMudos(); renderMembros(); };
+        li.append(bt);
+      }
+      box.append(li);
+    });
+  }
+
+  $('btMic').onclick = async () => {
+    iniciarAudio(); ctxAudio.resume();
+    if (!micStream){
+      try { micStream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true } }); }
+      catch(e){ addMsg(null, 'Não consegui acessar o microfone. Libere o microfone no cadeado ao lado do endereço.'); return; }
+      micGanho = ctxAudio.createGain(); micGanho.gain.value = 0;
+      ctxAudio.createMediaStreamSource(micStream).connect(micGanho); micGanho.connect(vozDestino);
+    }
+    micLigado = !micLigado;
+    micGanho.gain.value = micLigado ? 1 : 0;
+    $('btMic').classList.toggle('desligado', !micLigado);
+    $('btMic').title = micLigado ? 'Desligar microfone' : 'Ligar microfone';
+    enviarEstado();
+  };
+  $('btSurdo').onclick = () => { surdo = !surdo; aplicarMudos(); };
+  function enviarEstado(){
+    if (souHost) atualizarLista();
+    else if (connHost && connHost.open) connHost.send({ t:'estado', mudo: !micLigado });
+  }
+  function mostrarControlesVoz(){ $('btMic').style.display = ''; $('btSurdo').style.display = ''; }
+
+  // ---------- cabeçalho / utilidades ----------
+  function cabecalhoSala(){
+    const ex = $('extra'); ex.textContent = '';
+    const rot = document.createElement('span'); rot.textContent = 'Sala';
+    const cod = document.createElement('span'); cod.className = 'codigo'; cod.textContent = codigoSala;
+    const bCod = document.createElement('button'); bCod.className = 'bt-mini'; bCod.textContent = 'Copiar código';
+    bCod.onclick = () => copiar(codigoSala, bCod, 'Copiar código');
+    const bLink = document.createElement('button'); bLink.className = 'bt-mini'; bLink.textContent = 'Copiar link';
+    bLink.onclick = () => copiar(location.href.split('#')[0] + '#sala=' + codigoSala, bLink, 'Copiar link');
+    const qtd = document.createElement('span'); qtd.id = 'espectadores';
+    ex.append(rot, cod, bCod, bLink, qtd);
+  }
+  function copiar(texto, botao, rotulo){
+    const ok = () => { botao.textContent = 'Copiado!'; setTimeout(()=>botao.textContent = rotulo, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(texto).then(ok).catch(()=>addMsg(null, texto)); else addMsg(null, texto);
+  }
   function mostrarVideo(){ $('inicio').style.display='none'; $('areaVideo').style.display='flex'; }
-  function salvarNome(){ try { localStorage.setItem('tav-nome', $('nome').value.trim()); } catch(e){} }
-  function atualizarEspectadores(){ $('espectadores').textContent = conexoes.size + ' assistindo'; }
+  function salvarNome(){ try { localStorage.setItem('tav-nome', $('nome').value.trim()); } catch(e){} atualizarPainel(); }
   function broadcast(obj, exceto){ conexoes.forEach((c,id)=>{ if(id!==exceto && c.conn.open) c.conn.send(obj); }); }
+  function atualizarLista(){
+    if (!souHost || !peer) return;
+    const lista = [{ id:peer.id, nome:meuNome(), host:true, mudo:!micLigado }]
+      .concat([...conexoes.entries()].map(([id,c]) => ({ id, nome:c.nome, host:false, mudo:c.mudo })));
+    const el = $('espectadores'); if (el) el.textContent = '· ' + (lista.length) + ' na sala';
+    broadcast({ t:'membros', lista });
+    sincronizarVoz(lista);
+  }
+  function limparLista(l){
+    return Array.isArray(l) ? l.map(m => ({ id:String(m.id), nome:String(m.nome).slice(0,24), host:!!m.host, mudo:!!m.mudo })) : [];
+  }
+
+  // Ligações que chegam: voz (todo mundo) ou tela (espectador)
+  function configurarChamadas(){
+    peer.on('call', call => {
+      if (call.metadata && call.metadata.tipo === 'voz'){ call.answer(vozDestino.stream); registrarVoz(call); return; }
+      if (souHost) return;
+      call.answer();
+      call.on('stream', s => {
+        $('video').srcObject = s; $('video').muted = false;
+        $('video').play().then(()=>{ $('btSom').style.display='none'; }).catch(()=>{
+          $('video').muted = true; $('video').play();
+          $('btSom').style.display = '';
+          addMsg(null, 'Clique em "🔊 Ativar som" para ouvir.');
+        });
+      });
+    });
+  }
 
   async function capturar(){
     return navigator.mediaDevices.getDisplayMedia({
@@ -120,86 +398,67 @@
       systemAudio:'include', windowAudio:'system', surfaceSwitching:'include'
     });
   }
-
-  // Mixer de áudio: som do PC + microfone viram UMA faixa que sempre existe
-  let ctxAudio = null, destino = null, fonteSistema = null, telaBruta = null;
-  let micStream = null, micGanho = null, micLigado = false;
-
   function ligarSomDaTela(tela){
     if (fonteSistema){ try{ fonteSistema.disconnect(); }catch(e){} fonteSistema = null; }
     const faixa = tela.getAudioTracks()[0];
     if (faixa){
       fonteSistema = ctxAudio.createMediaStreamSource(new MediaStream([faixa]));
-      fonteSistema.connect(destino);
-      addMsg(null, '🔊 Som do PC sendo transmitido.');
+      fonteSistema.connect(telaDestino);
+      addMsg(null, 'Som do PC sendo transmitido.');
     } else {
-      addMsg(null, '⚠ Sem som do PC. Clique em "Trocar tela", escolha a aba "Tela inteira" e marque "Compartilhar também o áudio do sistema". (Janela avulsa não transmite som no Windows.) Você também pode ligar o microfone.');
+      addMsg(null, 'Sem som do PC. Clique em 🖥️ (Trocar tela), escolha "Tela inteira" e marque "Compartilhar também o áudio do sistema". Janela avulsa não transmite som no Windows.');
     }
   }
-
-  function montarStream(tela){
-    return new MediaStream([tela.getVideoTracks()[0], destino.stream.getAudioTracks()[0]]);
-  }
+  function montarStream(tela){ return new MediaStream([tela.getVideoTracks()[0], telaDestino.stream.getAudioTracks()[0]]); }
 
   // ===== HOST =====
   $('btTransmitir').onclick = async () => {
-    salvarNome();
-    ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
-    destino = ctxAudio.createMediaStreamDestination();
+    salvarNome(); iniciarAudio();
     try { telaBruta = await capturar(); } catch(e){ status('Captura cancelada'); return; }
     ctxAudio.resume();
     souHost = true;
-    stream = montarStream(telaBruta);
+    streamTela = montarStream(telaBruta);
     $('video').srcObject = telaBruta; $('video').muted = true;
-    mostrarVideo(); $('btTrocar').style.display = ''; $('btMic').style.display = '';
+    mostrarVideo(); $('btTrocar').style.display = ''; mostrarControlesVoz();
     telaBruta.getVideoTracks()[0].onended = encerrar;
     ligarSomDaTela(telaBruta);
     criarSala();
-  };
-
-  $('btMic').onclick = async () => {
-    if (!micStream){
-      try { micStream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); }
-      catch(e){ addMsg(null, 'Não consegui acessar o microfone. Libere o microfone no cadeado ao lado do endereço.'); return; }
-      micGanho = ctxAudio.createGain(); micGanho.gain.value = 0;
-      ctxAudio.createMediaStreamSource(micStream).connect(micGanho); micGanho.connect(destino);
-    }
-    micLigado = !micLigado;
-    micGanho.gain.value = micLigado ? 1 : 0;
-    $('btMic').textContent = micLigado ? '🎤 Desligar microfone' : '🎤 Ligar microfone';
-    $('btMic').className = micLigado ? 'verde' : 'cinza';
   };
 
   function criarSala(tentativa=0){
     const codigo = String(Math.floor(1000 + Math.random()*9000));
     status('Criando sala...');
     peer = new Peer(PREFIXO + codigo);
+    configurarChamadas();
     peer.on('open', () => {
-      $('codigo').textContent = codigo; status('AO VIVO', true); atualizarEspectadores();
-      $('btLink').style.display = '';
-      addMsg(null, 'Sala criada. Código: ' + codigo);
+      codigoSala = codigo; status('Ao vivo'); cabecalhoSala(); atualizarLista();
+      addMsg(null, 'Sala criada. Código: ' + codigo + '. Clique em 🎤 para falar.');
     });
     peer.on('error', err => {
       if (err.type === 'unavailable-id' && tentativa < 5){ peer.destroy(); criarSala(tentativa+1); return; }
+      if (err.type === 'peer-unavailable') return;
       status('Erro: ' + err.type); addMsg(null, 'Erro: ' + (err.message || err.type));
     });
     peer.on('connection', conn => {
       conn.on('open', () => {
-        const nome = (conn.metadata && conn.metadata.nome) || 'Anônimo';
-        const call = peer.call(conn.peer, stream);
-        conexoes.set(conn.peer, { conn, call, nome });
-        atualizarEspectadores();
-        addMsg(null, nome + ' entrou');
-        broadcast({ t:'sis', texto: nome + ' entrou' }, conn.peer);
-        conn.send({ t:'sis', texto:'Você entrou na sala de ' + meuNome() });
+        const nome = ((conn.metadata && conn.metadata.nome) || 'Anônimo').slice(0,24);
+        const call = peer.call(conn.peer, streamTela, { metadata:{ tipo:'tela' } });
+        conexoes.set(conn.peer, { conn, call, nome, mudo:true });
+        addMsg(null, nome + ' entrou na sala.');
+        broadcast({ t:'sis', texto: nome + ' entrou na sala.' }, conn.peer);
+        conn.send({ t:'sis', texto:'Você entrou na sala de ' + meuNome() + '. Clique em 🎤 para falar.' });
+        atualizarLista();
       });
       conn.on('data', d => {
-        if (d && d.t === 'chat'){ addMsg(d.nome, d.texto); broadcast(d, conn.peer); }
+        const c = conexoes.get(conn.peer); if (!d || !c) return;
+        if (d.t === 'chat'){ const m = { t:'chat', nome:c.nome, texto:String(d.texto).slice(0,2000) }; addMsg(m.nome, m.texto); broadcast(m, conn.peer); }
+        else if (d.t === 'estado'){ c.mudo = !!d.mudo; atualizarLista(); }
       });
       const sair = () => {
         const c = conexoes.get(conn.peer); if (!c) return;
         conexoes.delete(conn.peer); try{ c.call.close(); }catch(e){}
-        atualizarEspectadores(); addMsg(null, c.nome + ' saiu'); broadcast({ t:'sis', texto: c.nome + ' saiu' });
+        addMsg(null, c.nome + ' saiu.'); broadcast({ t:'sis', texto: c.nome + ' saiu.' });
+        atualizarLista();
       };
       conn.on('close', sair); conn.on('error', sair);
     });
@@ -213,7 +472,7 @@
       pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'video') s.replaceTrack(vNovo); });
     });
     telaBruta.getTracks().forEach(t => { t.onended = null; t.stop(); });
-    telaBruta = novo; stream = montarStream(novo);
+    telaBruta = novo; streamTela = montarStream(novo);
     $('video').srcObject = novo; vNovo.onended = encerrar;
     ligarSomDaTela(novo);
   };
@@ -221,31 +480,41 @@
   // ===== ESPECTADOR =====
   $('btAssistir').onclick = () => {
     const codigo = $('codigoEntrada').value.trim();
-    if (!/^\d{4,6}$/.test(codigo)){ status('Digite um código válido'); return; }
-    salvarNome(); status('Conectando...');
+    if (!/^\d{4,6}$/.test(codigo)){ status('Código inválido'); return; }
+    salvarNome(); iniciarAudio(); ctxAudio.resume(); status('Conectando...');
     peer = new Peer();
+    configurarChamadas();
     peer.on('open', () => {
       connHost = peer.connect(PREFIXO + codigo, { metadata:{ nome: meuNome() }, reliable:true });
-      connHost.on('open', () => { $('codigo').textContent = codigo; mostrarVideo(); status('Assistindo', true); });
-      connHost.on('data', d => { if (d.t==='chat') addMsg(d.nome, d.texto); else if (d.t==='sis') addMsg(null, d.texto); });
-      connHost.on('close', () => { status('Transmissão encerrada'); addMsg(null, 'A transmissão foi encerrada.'); $('ponto').classList.remove('on'); });
-    });
-    peer.on('call', call => {
-      call.answer();
-      call.on('stream', s => {
-        $('video').srcObject = s; $('video').muted = false;
-        $('video').play().then(()=>{ $('btSom').style.display='none'; }).catch(()=>{
-          $('video').muted = true; $('video').play();
-          $('btSom').style.display = '';
-          addMsg(null, 'Clique em "🔊 Ativar som" para ouvir.');
-        });
+      connHost.on('open', () => {
+        codigoSala = codigo; cabecalhoSala(); mostrarVideo(); mostrarControlesVoz(); status('Na sala');
+        connHost.send({ t:'estado', mudo:!micLigado });
+      });
+      connHost.on('data', d => {
+        if (!d) return;
+        if (d.t === 'chat') addMsg(String(d.nome), String(d.texto));
+        else if (d.t === 'sis') addMsg(null, String(d.texto));
+        else if (d.t === 'membros'){
+          const l = limparLista(d.lista); sincronizarVoz(l);
+          const el = $('espectadores'); if (el) el.textContent = '· ' + l.length + ' na sala';
+        }
+      });
+      connHost.on('close', () => {
+        status('Transmissão encerrada'); addMsg(null, 'A transmissão foi encerrada.');
+        sincronizarVoz([]);
       });
     });
     peer.on('error', err => {
+      if (err.type === 'peer-unavailable' && connHost && connHost.open) return; // alguém da voz saiu
       status(err.type === 'peer-unavailable' ? 'Sala não encontrada' : 'Erro: ' + err.type);
     });
   };
-  function ativarSom(){ if (souHost) return; $('video').muted = false; $('video').volume = 1; $('video').play().catch(()=>{}); $('btSom').style.display='none'; }
+  function ativarSom(){
+    if (ctxAudio) ctxAudio.resume();
+    vozCalls.forEach(v => { if (v.audio) v.audio.play().catch(()=>{}); });
+    if (souHost) return;
+    $('video').muted = false; $('video').volume = surdo ? 0 : 1; $('video').play().catch(()=>{}); $('btSom').style.display='none';
+  }
   $('video').onclick = ativarSom;
   $('btSom').onclick = ativarSom;
   $('codigoEntrada').addEventListener('keydown', e => { if (e.key === 'Enter') $('btAssistir').click(); });
@@ -257,29 +526,27 @@
     const m = { t:'chat', nome: meuNome(), texto };
     if (souHost) { addMsg(m.nome, texto); broadcast(m); }
     else if (connHost && connHost.open) { addMsg(m.nome, texto); connHost.send(m); }
-    else { addMsg(null, 'Você não está em uma sala.'); }
+    else { addMsg(null, 'Você ainda não está em uma sala.'); }
     $('txtChat').value = '';
   };
-  $('btCopiar').onclick = () => { navigator.clipboard.writeText($('codigo').textContent).then(()=>{ $('btCopiar').textContent='Copiado!'; setTimeout(()=>$('btCopiar').textContent='Copiar código',1500); }); };
-  $('btLink').onclick = () => {
-    const link = location.href.split('#')[0] + '#sala=' + $('codigo').textContent;
-    navigator.clipboard.writeText(link).then(()=>{ $('btLink').textContent='Link copiado!'; setTimeout(()=>$('btLink').textContent='Copiar link',1500); });
-  };
-  // Abrir pelo link: Descord.html#sala=1234 entra direto na sala
+  // Abrir pelo link: ...#sala=1234
   (function(){
     const m = location.hash.match(/sala=(\d{4,6})/);
     if (!m) return;
     $('codigoEntrada').value = m[1];
     if ($('nome').value.trim()) { $('btAssistir').click(); }
-    else { status('Digite seu nome e clique em Assistir'); $('nome').focus(); }
+    else { status('Digite seu nome'); $('nome').focus(); }
   })();
-  $('btTelaCheia').onclick = () => { $('video').requestFullscreen && $('video').requestFullscreen(); };
+  $('btTelaCheia').onclick = () => { const v = $('areaVideo'); if (v.requestFullscreen) v.requestFullscreen(); };
   function encerrar(){
-    if (stream) stream.getTracks().forEach(t=>t.stop());
+    [telaBruta, micStream].forEach(s => { if (s) s.getTracks().forEach(t => t.stop()); });
     if (peer) peer.destroy();
-    location.reload();
+    location.href = location.href.split('#')[0];
   }
+  $('btEncerrar').onclick = encerrar;
   $('btSair').onclick = encerrar;
+  renderMembros();
+  addMsg(null, 'Bem-vindo ao #chat-da-sala.');
 })();
 </script>
 </body>
