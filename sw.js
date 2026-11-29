@@ -1,5 +1,5 @@
-// Descord: sempre busca a versão nova na internet; usa a cópia guardada só se estiver sem internet.
-const CACHE = 'descord-v1';
+// Drocsid: sempre busca a versão nova na internet; usa a cópia guardada só se estiver sem internet.
+const CACHE = 'drocsid-v2';
 
 self.addEventListener('install', e => {
   self.skipWaiting();
