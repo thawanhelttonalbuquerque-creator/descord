@@ -349,7 +349,7 @@
       <div id="blocoPtt" hidden>
         <h3 style="margin-top:12px">Atalho</h3>
         <div class="linha" style="align-items:center"><span class="codigo" id="teclaTxt">V</span><button class="bt cinza" id="btGravarTecla">Mudar atalho</button></div>
-        <p class="dica">Segure a tecla para falar. Funciona com a janela do Descord em foco e o microfone ligado.</p>
+        <p class="dica" id="dicaPtt">Segure a tecla (ou o botão do mouse) para falar. No navegador, funciona com a janela do Descord em foco e o microfone ligado. No programa Descord para Windows, funciona até dentro de jogos.</p>
       </div>
     </div>
 
@@ -575,6 +575,7 @@ registerProcessor('portao-descord', PortaoDescord);
     $('btMic').title = $('btMicCtl').title = micOff ? 'Ligar microfone' : 'Desligar microfone';
     $('btSurdo').classList.toggle('off', surdo); $('btSurdo').title = surdo ? 'Ativar áudio' : 'Desativar áudio';
     if (naSala) status(surdo ? 'Áudio desativado' : (micOff ? 'Microfone desligado' : (cfg.modo === 'ptt' ? 'Aperte ' + cfg.teclaNome + ' para falar' : 'Microfone ligado')));
+    if (window.descordApp && window.descordApp.eApp) window.descordApp.informarEstado({ micLigado, surdo, naSala });
   }
   $('btMic').onclick = alternarMic; $('btMicCtl').onclick = alternarMic; $('btSurdo').onclick = alternarSurdo;
 
@@ -595,17 +596,44 @@ registerProcessor('portao-descord', PortaoDescord);
   // aperte para falar
   let gravandoTecla = false;
   function digitando(e){ const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
+  const APP = window.descordApp && window.descordApp.eApp ? window.descordApp : null;
+  function gravarAtalho(codigo, nome){
+    gravandoTecla = false;
+    cfg.teclaPtt = codigo; cfg.teclaNome = nome; salvarCfg();
+    $('teclaTxt').textContent = cfg.teclaNome; $('btGravarTecla').textContent = 'Mudar atalho';
+    atualizarBotoesVoz(); sincronizarPttApp();
+  }
+  function codigoMouse(e){ return e.button === 3 ? 'Mouse4' : e.button === 4 ? 'Mouse5' : e.button === 1 ? 'Mouse3' : null; }
+  const NOME_MOUSE = { Mouse3:'Botão do meio do mouse', Mouse4:'Botão lateral 1 do mouse', Mouse5:'Botão lateral 2 do mouse' };
   document.addEventListener('keydown', e => {
     if (gravandoTecla){
-      e.preventDefault(); gravandoTecla = false;
-      cfg.teclaPtt = e.code; cfg.teclaNome = e.key.length === 1 ? e.key.toUpperCase() : e.code; salvarCfg();
-      $('teclaTxt').textContent = cfg.teclaNome; $('btGravarTecla').textContent = 'Mudar atalho'; atualizarBotoesVoz(); return;
+      e.preventDefault();
+      gravarAtalho(e.code, e.key.length === 1 ? e.key.toUpperCase() : (e.key === ' ' ? 'Espaço' : e.code));
+      return;
     }
     if (e.key === 'Escape'){ if (!$('popUsuario').hidden) fecharPop(); else if (!$('modalConfig').hidden) fecharConfig(); }
     if (cfg.modo === 'ptt' && e.code === cfg.teclaPtt && !digitando(e) && !e.repeat){ pttAtivo = true; enviarParams(); }
   });
-  document.addEventListener('keyup', e => { if (cfg.modo === 'ptt' && e.code === cfg.teclaPtt && pttAtivo){ pttAtivo = false; enviarParams(); } });
-  window.addEventListener('blur', () => { if (pttAtivo){ pttAtivo = false; enviarParams(); } });
+  document.addEventListener('keyup', e => { if (cfg.modo === 'ptt' && e.code === cfg.teclaPtt && pttAtivo && !APP){ pttAtivo = false; enviarParams(); } });
+  // botões do mouse como atalho (comum para quem joga)
+  document.addEventListener('mousedown', e => {
+    const c = codigoMouse(e); if (!c) return;
+    if (gravandoTecla){ e.preventDefault(); gravarAtalho(c, NOME_MOUSE[c]); return; }
+    if (cfg.modo === 'ptt' && c === cfg.teclaPtt){ e.preventDefault(); pttAtivo = true; enviarParams(); }
+  });
+  document.addEventListener('mouseup', e => {
+    const c = codigoMouse(e); if (!c) return;
+    if (cfg.modo === 'ptt' && c === cfg.teclaPtt){ e.preventDefault(); if (!APP){ pttAtivo = false; enviarParams(); } }
+  });
+  window.addEventListener('blur', () => { if (pttAtivo && !APP){ pttAtivo = false; enviarParams(); } });
+
+  // ---- recursos do programa Descord para Windows (quando aberto pelo app) ----
+  function sincronizarPttApp(){ if (APP) APP.definirPtt({ ativo: cfg.modo === 'ptt', codigo: cfg.teclaPtt }); }
+  if (APP){
+    APP.aoPtt(v => { if (cfg.modo === 'ptt'){ pttAtivo = v; enviarParams(); } });
+    APP.aoComando(c => { if (c === 'mic') alternarMic(); else if (c === 'surdo') alternarSurdo(); });
+    sincronizarPttApp();
+  }
 
   // ================= SAÍDA: volumes e alto-falante =================
   let somLiberado = true;
@@ -812,10 +840,10 @@ registerProcessor('portao-descord', PortaoDescord);
     $(id).onchange = async () => { cfg[k] = $(id).checked; salvarCfg(); if (micStream) await abrirMic(); };
   });
   document.querySelectorAll('input[name=modo]').forEach(r => r.onchange = () => {
-    cfg.modo = r.value; salvarCfg(); pttAtivo = false; enviarParams();
+    cfg.modo = r.value; salvarCfg(); pttAtivo = false; enviarParams(); sincronizarPttApp();
     $('blocoPtt').hidden = cfg.modo !== 'ptt'; $('blocoSens').hidden = cfg.modo === 'ptt'; atualizarBotoesVoz();
   });
-  $('btGravarTecla').onclick = () => { gravandoTecla = true; $('btGravarTecla').textContent = 'Aperte uma tecla...'; };
+  $('btGravarTecla').onclick = e => { e.stopPropagation(); setTimeout(() => { gravandoTecla = true; $('btGravarTecla').textContent = 'Aperte uma tecla ou botão do mouse...'; }, 0); };
 
   async function alternarTeste(){
     if (!testando){
