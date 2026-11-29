@@ -353,7 +353,7 @@
           <div class="tela-rotulo" id="telaRotulo"></div>
           <button id="btSom" hidden>🔊 Clique para ativar o som</button>
           <div id="avisoSom" hidden>⚠ Sua tela está indo <b>sem som</b>. Clique em 🖥️ para escolher de novo e marque o som do PC.</div>
-          <div id="avisoSomNav" class="aviso-nav" hidden>ℹ️ O som de jogos e programas entra na transmissão, mas o de vídeos <b>tocando no navegador</b> (YouTube, Netflix...) não entra, para evitar eco. Para incluir: transmita só a <b>aba</b> do vídeo, ligue "Incluir o som do navegador" nas configurações, ou use o <b>programa Drocsid para Windows</b>.</div>
+          <div id="avisoSomNav" class="aviso-nav" hidden>ℹ️ Você ligou "Evitar eco": o som de jogos e programas entra na transmissão, mas o de vídeos <b>tocando no navegador</b> (YouTube, Netflix...) não entra. Para incluir, desligue "Evitar eco" nas configurações, transmita só a <b>aba</b> do vídeo, ou use o <b>programa Drocsid para Windows</b>.</div>
         </div>
         <div class="grade-voz" id="gradeVoz"></div>
       </div>
@@ -456,7 +456,7 @@
       </div>
       <div class="bloco" id="blocoSomNav">
         <h3>Som da transmissão de tela</h3>
-        <div class="opcao"><div><div class="txt">Incluir o som do navegador na transmissão</div><div class="desc">No navegador, o Drocsid deixa o som do próprio navegador de fora para as vozes da sala não voltarem pela transmissão (eco). Só que isso também tira o som de vídeos do <b>YouTube, Netflix etc. abertos no navegador</b>. Ligue para incluir; aí quem fala pode se ouvir de volta. Outro jeito: transmitir só a <b>aba</b> do vídeo, ou usar o <b>programa Drocsid para Windows</b>, que não tem esse problema.</div></div><label class="chave"><input type="checkbox" id="optSomNav"><span></span></label></div>
+        <div class="opcao"><div><div class="txt">Evitar eco na transmissão (tira o som do navegador)</div><div class="desc">Desligado (padrão): <b>todo o som do PC</b> vai na transmissão, inclusive vídeos tocando no navegador. Como as vozes da sala também tocam no navegador, quem fala pode se ouvir de volta. Ligue para tirar o eco; mas aí o som de vídeos do <b>YouTube, Netflix etc. abertos no navegador</b> não entra. O <b>programa Drocsid para Windows</b> não tem esse problema: lá vai todo o som e sem eco.</div></div><label class="chave"><input type="checkbox" id="optSomNav"><span></span></label></div>
       </div>
       <div class="bloco">
         <h3>Som robótico ou picotando?</h3>
@@ -537,7 +537,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
   // ================= CONFIGURAÇÕES LOCAIS =================
   const PADRAO = { entrada:'default', saida:'default', volEntrada:100, volSaida:100, volTela:100, sensAuto:true, sensDb:-50,
                    modo:'voz', teclaPtt:'KeyV', teclaNome:'V', ruido:true, eco:true, agc:true, volUsuarios:{}, mutados:{},
-                   mudo:false, surdo:false, ultimoServidor:null, ultimoCanal:{}, somNavegador:false };
+                   mudo:false, surdo:false, ultimoServidor:null, ultimoCanal:{}, evitarEcoNav:false };
   let cfg = Object.assign({}, PADRAO);
   try { const s = JSON.parse(localStorage.getItem('descord-cfg') || '{}'); if (s && typeof s === 'object') cfg = Object.assign(cfg, s); } catch(e){}
   ['volUsuarios','mutados','ultimoCanal'].forEach(k => { if (typeof cfg[k] !== 'object' || !cfg[k]) cfg[k] = {}; });
@@ -1342,8 +1342,10 @@ registerProcessor('portao-descord', PortaoDrocsid);
     ajustarQualidade(call);
     call.on('stream', s => {
       if (!reg.audio){ reg.audio = document.createElement('audio'); reg.audio.autoplay = true; document.body.append(reg.audio); aplicarSaida(reg.audio); }
-      reg.audio.srcObject = s; aplicarVolumes();
-      reg.audio.play().catch(() => { somLiberado = false; $('btSom').hidden = false; });
+      // (o evento chega uma vez por faixa; trocar o srcObject de novo interrompe o play e NÃO é bloqueio de som)
+      if (reg.audio.srcObject !== s) reg.audio.srcObject = s;
+      aplicarVolumes();
+      reg.audio.play().catch(e => { if (e && e.name === 'NotAllowedError'){ somLiberado = false; $('btSom').hidden = false; aplicarVolumes(); } });
     });
     call.on('close', () => { if (vozCalls.get(call.peer) === reg) fecharVoz(call.peer); });
     call.on('error', () => { if (vozCalls.get(call.peer) === reg) fecharVoz(call.peer); });
@@ -1466,7 +1468,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
   // "Deixar o som do próprio Drocsid fora" evita eco (as vozes não voltam pela transmissão).
   // No programa para Windows isso tira só o Drocsid. No NAVEGADOR, o Chrome/Edge tira o som de TODAS as abas
   // (YouTube, Netflix...), então lá a pessoa escolhe nas configurações.
-  function semSomProprio(){ return APP ? true : !cfg.somNavegador; }
+  function semSomProprio(){ return APP ? true : !!cfg.evitarEcoNav; }
   async function capturar(){
     return navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: 30 },
@@ -1541,8 +1543,15 @@ registerProcessor('portao-descord', PortaoDrocsid);
     callTela = call;
     call.on('stream', s => {
       aplicarFolgaRecepcao(call.peerConnection);
-      const v = $('video'); v.srcObject = s; somLiberado = true; aplicarSaida(v); aplicarVolumes();
-      v.play().then(() => { $('btSom').hidden = true; }).catch(() => { somLiberado = false; aplicarVolumes(); v.play().catch(()=>{}); $('btSom').hidden = false; });
+      const v = $('video');
+      // a imagem e o som chegam em eventos separados com o MESMO stream: não reatribuir (isso interrompia o play
+      // e o Drocsid achava que o navegador tinha bloqueado o som, deixando o vídeo mudo)
+      if (v.srcObject !== s) v.srcObject = s;
+      somLiberado = true; aplicarSaida(v); aplicarVolumes();
+      v.play().then(() => { $('btSom').hidden = true; }).catch(e => {
+        if (!e || e.name !== 'NotAllowedError') return;   // interrupção normal, não é bloqueio
+        somLiberado = false; aplicarVolumes(); v.play().catch(()=>{}); $('btSom').hidden = false;
+      });
     });
     call.on('close', () => { if (callTela === call){ callTela = null; if (assistindo){ assistindo = null; $('video').srcObject = null; if (vendo === 'voz') renderSalaVoz(); } } });
   }
@@ -1682,7 +1691,7 @@ registerProcessor('portao-descord', PortaoDrocsid);
     $('blocoPtt').hidden = cfg.modo !== 'ptt'; $('blocoSens').hidden = cfg.modo === 'ptt';
     $('teclaTxt').textContent = cfg.teclaNome;
     $('optCompat').checked = !!cfg.compat; mostrarDiagnostico();
-    $('optSomNav').checked = !!cfg.somNavegador; $('blocoSomNav').hidden = !!APP;
+    $('optSomNav').checked = !!cfg.evitarEcoNav; $('blocoSomNav').hidden = !!APP;
     if (!$('selEntrada').options.length){ preencher($('selEntrada'), [], cfg.entrada, 'Microfone'); preencher($('selSaida'), [], cfg.saida, 'Alto-falante'); }
     listarDispositivos();
     $('contaNome').textContent = eu.nome; $('contaEmail').textContent = eu.email; $('novoNome').value = eu.nome;
@@ -1700,9 +1709,9 @@ registerProcessor('portao-descord', PortaoDrocsid);
   $('btAvisoBTcfg').onclick = () => abrirConfig('voz');
   $('btEnviarDiag').onclick = enviarDiagnostico;
   $('optSomNav').onchange = () => {
-    cfg.somNavegador = $('optSomNav').checked; salvarCfg();
+    cfg.evitarEcoNav = $('optSomNav').checked; salvarCfg();
     if (telaBruta && telaBruta.getAudioTracks()[0]){ try { telaBruta.getAudioTracks()[0].applyConstraints({ restrictOwnAudio: semSomProprio() }).catch(()=>{}); } catch(e){} }
-    toast(cfg.somNavegador ? 'O som do navegador vai entrar na transmissão. Se alguém se ouvir de volta, desligue de novo.' : 'O som do navegador fica fora da transmissão (sem eco).');
+    toast(cfg.evitarEcoNav ? 'Sem eco: o som de vídeos no navegador não vai entrar na transmissão.' : 'Todo o som do PC vai na transmissão (inclusive vídeos no navegador).');
     if (aoVivo) toast('Para garantir, pare e comece a transmissão de novo.');
   };
   $('optCompat').onchange = async () => {
